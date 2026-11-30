@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { getStore } from '@netlify/blobs'
+import {createNeonStore} from '../lib/neon-store.mjs'
 import {accessRegistry,accessStatus,manageAccess,checkoutLinks} from '../lib/access.mjs'
 
 const scrypt=promisify(derive)
@@ -10,7 +11,11 @@ const hash=text=>createHash('sha256').update(text).digest('hex')
 const reply=(body,status=200,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}})
 const cookie=(token,age)=>`${cookieName}=${token}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`
 const tokenFor=request=>request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-docente=([a-f0-9]{64})(?:;|$)/)?.[1]
-const store=()=>getStore({name:'docente-v1',consistency:'strong'})
+function store(){
+  if(process.env.DOCENTE_STORAGE!=='neon')return getStore({name:'docente-v1',consistency:'strong'})
+  if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL ausente.')
+  return createNeonStore(process.env.DATABASE_URL)
+}
 
 async function readBody(request, limit) {
   const reader=request.body?.getReader()
@@ -84,6 +89,7 @@ export default async function handler(request,context) {
   const url=new URL(request.url)
   const action=url.searchParams.get('action')
   if(request.method!=='GET'&&request.headers.get('origin')!==url.origin)return reply({error:'Origem não autorizada.'},403)
+  if(process.env.DOCENTE_MAINTENANCE==='1')return reply({error:'Atualização em andamento. Tente novamente em alguns minutos.'},503,{'Retry-After':'120'})
   try {
     const blobs=store()
     if(request.method==='POST'&&['register','login'].includes(action))return await authenticate(blobs,request,context,action)

@@ -127,3 +127,34 @@ Para receber alertas com o app fechado, use **Baixar calendário (.ics)** e impo
 ## Aplicativo na Vercel e armazenamento
 
 A versão de produção usa https://docente-em-dia.vercel.app. O frontend e a rota de API intermediária rodam na Vercel. A rota encaminha as chamadas ao serviço de contas da Netlify. As contas e os dados acadêmicos salvos pelo usuário autenticado continuam no Netlify Blobs, no armazenamento `docente-v1`, com o espaço de trabalho separado por conta. A URL de validação usa dados locais por navegador, em `localStorage`, e esses dados ficam separados da conta de produção.
+
+## Migração do armazenamento para Neon
+
+A Netlify hospeda o site e executa a API. O backend usa Neon Postgres quando
+`DOCENTE_STORAGE=neon` e `DATABASE_URL` está configurada. O esquema inicial
+preserva o formato dos dados em JSONB e usa revisões para impedir gravações
+concorrentes de sobrescrever alterações. Contas, planos, códigos e dados das
+turmas são copiados. Sessões e contadores temporários são recriados.
+
+1. Crie um banco de destino vazio no Neon. Use uma branch separada para validar
+   a aplicação com dados fictícios antes de tocar na produção.
+2. Publique o código na Netlify com o armazenamento atual. Defina
+   `DOCENTE_MAINTENANCE=1` para as funções de produção e republique. Verifique
+   que a URL original da API devolve HTTP 503 com `Retry-After: 120`. Aguarde
+   as requisições do deploy anterior encerrarem antes da cópia.
+3. Em um terminal com acesso autorizado, carregue `DATABASE_URL`,
+   `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID` e `NETLIFY_SITE_URL` como variáveis de
+   ambiente. Use a URL original da Netlify e um destino exclusivo para esta cópia.
+   Execute `node scripts/migrate-neon.mjs`. O script inicializa a tabela, confere
+   os registros copiados e pode retomar uma cópia interrompida. Uma divergência
+   interrompe o procedimento para análise.
+4. Configure `DATABASE_URL` para as funções de produção. Defina
+   `DOCENTE_STORAGE=neon`, remova `DOCENTE_MAINTENANCE` e republique. Teste
+   login, acesso aos planos, agenda e gravação de notas com uma conta de teste.
+   Os usuários existentes voltam a entrar com as mesmas senhas.
+5. Preserve os Blobs como cópia da origem. Se o Neon já recebeu novas
+   gravações, reconcilie essas alterações antes de reverter para os Blobs.
+
+Guarde as credenciais apenas em um gerenciador de segredos ou nas variáveis
+privadas do deploy. Os dados do ambiente de validação que estavam em
+`localStorage` pertencem ao navegador e ficam fora da cópia das contas.

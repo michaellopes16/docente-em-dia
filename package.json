@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@netlify/blobs": "11.1.12",
     "dompurify": "3.5.0",
     "jsqr": "1.4.0",
