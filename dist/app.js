@@ -1,3 +1,4 @@
+import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
 import {localPrompt} from './ai.js'
@@ -56,7 +57,7 @@ const actionIcons={
   examPrint:'▤',examKey:'✓',examSheet:'▦',scanCamera:'◎',resetScan:'↻',examVariant:'⇄',
   newLesson:'＋',boardLesson:'＋',newSubject:'＋',newRecord:'＋',newActivity:'＋',newStudent:'＋',
   subjectAgenda:'▦',addExamQuestion:'＋',removeExamQuestion:'−',removeExam:'−',closeBuilder:'×',
-  move:'↕',csv:'↓',reloadAdmin:'↻',copyIssued:'▣',removeQuestionImage:'−'
+  move:'↕',csv:'↓',importStudents:'↑',confirmManualScore:'✓',reloadAdmin:'↻',copyIssued:'▣',removeQuestionImage:'−'
 }
 const actionIcon=action=>Object.hasOwn(actionIcons,action)?'<span class="action-icon" aria-hidden="true">'+actionIcons[action]+'</span>':''
 const button = (label,action,cls='',key='') => '<button type="button" class="btn '+cls+'" data-action="'+action+
@@ -155,7 +156,7 @@ function notes() {
   if(!sheetSubject) return heading('Avaliação','Notas e atividades','Cadastre uma disciplina para começar.')
   const s=getSheet()
   return heading('Avaliação','Notas e atividades','Organize as avaliações, registre notas de 0 a 10 e calcule a média ponderada.',button('+ Atividade','newActivity')+button('+ Estudante','newStudent','primary'))+
-    '<section class="panel sheet"><div class="sectionhead"><select id="sheetSubject" aria-label="Disciplina da planilha">'+options(subjectOptions(),sheetSubject)+'</select>'+button('Exportar CSV','csv')+'</div><table><thead><tr><th>Estudante</th>'+s.activities.map(a=>'<th>'+button(esc(a.title)+' · peso '+esc(a.weight),'editActivity','',a.id)+'</th>').join('')+'<th>Média</th><th>Ações</th></tr></thead><tbody>'+
+    '<section class="panel sheet"><div class="sectionhead"><select id="sheetSubject" aria-label="Disciplina da planilha">'+options(subjectOptions(),sheetSubject)+'</select>'+button('Exportar CSV','csv')+button('Importar estudantes','importStudents')+'</div><table><thead><tr><th>Estudante</th>'+s.activities.map(a=>'<th>'+button(esc(a.title)+' · peso '+esc(a.weight),'editActivity','',a.id)+'</th>').join('')+'<th>Média</th><th>Ações</th></tr></thead><tbody>'+
     s.students.map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+s.activities.map(a=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+esc(student.name+' · '+a.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(a.id)+'" value="'+esc(student.grades[a.id])+'"></td>').join('')+'<td class="average">'+(average(s.activities,student.grades)||'—').replace('.',',')+'</td><td>'+button('Editar','editStudent','',student.id)+'</td></tr>').join('')+'</tbody></table>'+
     (s.students.length?'':empty('Adicione estudantes para lançar notas.'))+'<p class="muted" style="margin-top:12px;font-size:12px">A média considera apenas as atividades com nota lançada.</p></section>'
 }
@@ -374,6 +375,54 @@ function editStudent(key) {
   editor(key?'Editar estudante':'Novo estudante',input('Nome','name',student.name,'text','required'),
     v=>upsert(s.students,key,{...v,grades:student.grades??{}}),key?()=>dropItem(s.students,key):null)
 }
+function importStudents(){
+  const selected=sheetSubject
+  const workspace=data
+  editor('Importar estudantes',
+    '<p>Selecione um CSV com a coluna <strong>Nome</strong> ou <strong>Estudante</strong>, ou uma lista com um nome por linha. A importação mantém as notas atuais e ignora nomes repetidos.</p>'+
+    '<label>Arquivo CSV<input id="studentCsvFile" type="file" accept=".csv,text/csv,text/plain"></label>'+
+    '<label>Ou cole a lista de nomes<textarea id="studentNames" rows="5" placeholder="Ana Silva, João Santos, Maria Costa"></textarea></label>'+
+    '<p id="studentCsvStatus" role="status"></p>',()=>false)
+  const form=$('#editor'), status=$('#studentCsvStatus'), submit=form.querySelector('[type=submit]')
+  submit.textContent='Importar estudantes'
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const file=$('#studentCsvFile').files[0]
+    const pasted=$('#studentNames').value.trim()
+    if(submit.disabled)return
+    submit.disabled=true
+    try{
+      if(!file&&!pasted)throw new Error('Selecione um CSV ou cole uma lista de nomes.')
+      const names=[]
+      if(file){
+        if(file.size>1_000_000)throw new Error('Use um CSV de até 1 MB.')
+        const bytes=await file.arrayBuffer()
+        let text
+        try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
+        catch{text=new TextDecoder('windows-1252').decode(bytes)}
+        names.push(...readStudentNames(text))
+      }
+      if(pasted)names.push(...readPastedStudentNames(pasted))
+      if(names.length>2000)throw new Error('Importe até 2.000 nomes por vez.')
+      if(!status.isConnected||!$('#dialog').open||data!==workspace)return
+      const sheet=data.sheets[selected]
+      if(!sheet)throw new Error('A planilha não está mais disponível.')
+      const candidate=[...sheet.students]
+      const result=addStudents(candidate,names,id)
+      const incoming=candidate.slice(sheet.students.length)
+      sheet.students.push(...incoming)
+      if(incoming.length&&await save()===false){
+        const ids=new Set(incoming.map(student=>student.id))
+        sheet.students=sheet.students.filter(student=>!ids.has(student.id))
+        throw new Error('Não foi possível salvar a importação.')
+      }
+      if(status.isConnected&&$('#dialog').open)$('#dialog').close()
+      if(data===workspace)render()
+      notify(result.added+' estudante(s) importado(s) · '+result.skipped+' repetido(s) ignorado(s).')
+    }catch(error){status.textContent=error.message}
+    finally{submit.disabled=false}
+  }
+}
 function exportCsv() {
   const s=getSheet()
   const cell = value => {
@@ -406,7 +455,7 @@ const actions={...examsFeature.actions(render,save),
   copyIssued:async()=>{try{await navigator.clipboard.writeText(issuedCode);notify('Código copiado.')}catch{$('#issuedCode').select()}},
   logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
   subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
-  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,newStudent:()=>editStudent(''),editStudent,csv:exportCsv}
+  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})
 $('.skip-link').addEventListener('click',event=>{event.preventDefault();$('#main-content').focus()})
 $('#close').onclick=()=>$('#dialog').close()

@@ -400,11 +400,71 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<label>Respostas do estudante<input id="markedAnswers" placeholder="Ex.: A B C D · use - para pular" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
       '<p id="scoreSummary" role="status"></p><div id="scoreTable"></div>'+
       (key.manual?.length?'<h3>Correção manual</h3><p>Informe os pontos das questões manuais para concluir a nota.</p>'+
-        key.manual.map(row=>'<label>Questão '+row.number+' · até '+formatPoints(row.points)+' pts<input type="number" min="0" max="'+row.points+'" step="0.01" inputmode="decimal" data-manual-score="'+row.number+'" value="'+(manualScores[row.number]??'')+'"></label>').join(''):'')+
+        key.manual.map(row=>'<div class="tools"><label>Questão '+row.number+' · até '+formatPoints(row.points)+' pts<input type="number" min="0" max="'+row.points+'" step="0.01" inputmode="decimal" data-manual-score="'+row.number+'" value="'+(manualScores[row.number]??'')+'"></label>'+
+          button('Confirmar pontos','confirmManualScore','',row.number)+'<span id="manual-status-'+row.number+'" role="status"></span></div>').join(''):'')+
+      '<form id="postExamGrade" class="stack"><h3>Lançar nota em uma atividade</h3><p>A nota será convertida para a escala de 0 a 10 da planilha.</p>'+
+      '<label>Disciplina<select name="subject">'+options([['','Selecione a disciplina'],...subjectOptions()],key.subject??'')+'</select></label>'+
+      '<label>Atividade<select name="activity" required></select></label><label>Estudante<select name="student" required></select></label>'+
+      '<button type="submit" class="btn primary" disabled>Lançar nota</button><p role="status"></p></form>'+
       '</section>'
+  }
+  function bindGradeForm(save){
+    const form=document.querySelector('#postExamGrade')
+    const subjectField=form.elements.namedItem('subject')
+    const activityField=form.elements.namedItem('activity')
+    const studentField=form.elements.namedItem('student')
+    const status=form.querySelector('[role=status]')
+    const sheet=()=>state().sheets[subjectField.value]
+    const refresh=()=>{
+      const current=sheet()
+      activityField.innerHTML=options([['','Selecione a atividade'],...(current?.activities??[]).map(item=>[item.id,item.title])],'')
+      studentField.innerHTML=options([['','Selecione o estudante'],...(current?.students??[]).map(item=>[item.id,item.name])],'')
+      status.textContent=subjectField.value&&(!current?.activities.length||!current?.students.length)?
+        'Cadastre uma atividade e um estudante em Notas para lançar o resultado.':''
+      renderScore()
+    }
+    subjectField.onchange=refresh
+    form.onchange=event=>{if(event.target!==subjectField){status.textContent='';renderScore()}}
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      if(form.dataset.saving)return
+      const result=gradeExam(key,answers,manualScores)
+      const activity=sheet()?.activities.find(item=>item.id===activityField.value)
+      const student=sheet()?.students.find(item=>item.id===studentField.value)
+      if(!result.complete||!result.maximum||!activity||!student)return
+      const grade=Math.round(result.earned/result.maximum*1000)/100
+      const grades=student.grades??={}
+      const previous=grades[activity.id]
+      if(previous!=null&&previous!==''&&Number(previous)!==grade&&
+        !window.confirm('Substituir a nota de '+student.name+' em '+activity.title+' por '+formatPoints(grade)+'?'))return
+      form.dataset.saving='true'
+      renderScore()
+      try{
+        grades[activity.id]=grade
+        if(await save()===false)throw new Error()
+        status.textContent='Nota '+formatPoints(grade)+' lançada para '+student.name+' em '+activity.title+'.'
+      }catch{
+        if(grades[activity.id]===grade){
+          if(previous===undefined)delete grades[activity.id]
+          else grades[activity.id]=previous
+        }
+        status.textContent='Não foi possível lançar a nota. Tente novamente.'
+      }finally{
+        delete form.dataset.saving
+        if(form.isConnected)renderScore()
+      }
+    }
+    refresh()
   }
   function renderScore(){
     const {rows,pending,manualPending,earned,maximum,complete}=gradeExam(key,answers,manualScores)
+    const form=document.querySelector('#postExamGrade')
+    form.querySelector('[type=submit]').disabled=!!form.dataset.saving||!complete||!maximum||
+      !form.elements.namedItem('activity').value||!form.elements.namedItem('student').value
+    for(const row of key.manual??[]){
+      const confirmed=Object.hasOwn(manualScores,row.number)
+      document.querySelector('#manual-status-'+row.number).textContent=confirmed?'Pontuação confirmada':'Aguardando confirmação'
+    }
     const total=rows.filter(row=>row.right).length
     const missing=rows.length-answers.length
     const blank=answers.filter(answer=>answer==='-').length
@@ -445,6 +505,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(!result||result.error)return false
     stopCamera()
     key=result.decoded??{title:result.exam.title,answers:result.rows.map(({q})=>q.correct).join(''),numbers:result.rows.map(row=>row.number),points:result.rows.map(({q})=>pointsOf(q)),manual:result.exam.manual??manualRows(result.exam.questions)}
+    key.subject=result.exam?.subject
     answers=result.marks??[]
     manualScores={}
     render()
@@ -522,7 +583,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     afterRender(save,render){
       if(tab==='scan'&&captured&&document.querySelector('#capturedPhoto'))document.querySelector('#capturedPhoto').src=captured.photo
       if(syncPending){syncPending=false;save()}
-      if(tab==='scan'&&key&&document.querySelector('#scoreTable'))renderScore()
+      if(tab==='scan'&&key&&document.querySelector('#scoreTable'))bindGradeForm(save)
       const form=document.querySelector('#examBuilder')
       if(form){
         updateLogoPreview()
@@ -598,6 +659,17 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         form.querySelector('#questionImageStatus').textContent=''
         previewQuestion(form)
       },examPrint:id=>printExam(id,false),examKey:id=>printExam(id,true),examSheet:id=>printExam(id,'sheet'),
+      confirmManualScore:number=>{
+        const field=document.querySelector('[data-manual-score="'+Number(number)+'"]')
+        if(!field)return
+        if(!field.value||!field.validity.valid||!validPoints(field.valueAsNumber)){
+          field.focus()
+          notify('Informe uma pontuação válida para a questão.')
+          return
+        }
+        manualScores[number]=field.valueAsNumber
+        renderScore()
+      },
       resetScan:()=>{key=null;answers=[];render()},scanCamera:startCamera,
       captureScan:()=>captureScan(render),
       confirmCapture:()=>{if(!captured)return;const {result}=captured;captured=null;accept(result,render)},
@@ -681,10 +753,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         return
       }
       if(target.dataset.manualScore&&key){
-        const number=Number(target.dataset.manualScore)
-        const row=key.manual?.find(row=>row.number===number)
-        if(row&&target.value!==''&&target.validity.valid&&validPoints(target.valueAsNumber))manualScores[number]=target.valueAsNumber
-        else delete manualScores[number]
+        delete manualScores[target.dataset.manualScore]
         renderScore()
         return
       }
