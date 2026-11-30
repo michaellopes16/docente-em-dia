@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def uploadFile = providers.environmentVariable('PLAY_KEYSTORE_PATH').orNull
+
+android {
+    namespace 'br.com.docenteemdia.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'br.com.docenteemdia.app'
+        minSdk 23
+        targetSdk 36
+        versionCode providers.gradleProperty('playVersionCode').getOrElse('1').toInteger()
+        versionName providers.gradleProperty('playVersionName').getOrElse('1.0.0')
+    }
+
+    if (uploadFile) {
+        signingConfigs {
+            upload {
+                storeFile file(uploadFile)
+                storePassword providers.environmentVariable('PLAY_KEYSTORE_PASSWORD').get()
+                keyAlias providers.environmentVariable('PLAY_KEY_ALIAS').get()
+                keyPassword providers.environmentVariable('PLAY_KEY_PASSWORD').get()
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.upload
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+}

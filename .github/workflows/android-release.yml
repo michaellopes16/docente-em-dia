@@ -1,0 +1,67 @@
+name: Android release files
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      PLAY_KEYSTORE_BASE64: ${{ secrets.PLAY_KEYSTORE_BASE64 }}
+      PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_KEYSTORE_PASSWORD }}
+      PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
+      PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
+      PLAY_CERT_SHA256: ${{ vars.PLAY_CERT_SHA256 }}
+      PLAY_VERSION_OFFSET: ${{ vars.PLAY_VERSION_OFFSET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build Android release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          offset="${PLAY_VERSION_OFFSET:-0}"
+          [[ "$offset" =~ ^[0-9]+$ ]]
+          code=$((10#$offset + GITHUB_RUN_NUMBER))
+          name="1.0.$code"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ -n "$PLAY_KEYSTORE_BASE64" ]]; then
+            export PLAY_KEYSTORE_PATH="$RUNNER_TEMP/docente-upload.jks"
+            umask 077
+            printf '%s' "$PLAY_KEYSTORE_BASE64" | base64 --decode > "$PLAY_KEYSTORE_PATH"
+            trap 'rm -f "$PLAY_KEYSTORE_PATH"' EXIT
+            artifact="docente-em-dia-$name-$code.aab"
+          else
+            echo '::notice::AAB sem assinatura. Configure os segredos da chave de upload para a versão da loja.'
+            artifact="docente-em-dia-$name-$code-sem-assinatura.aab"
+          fi
+          gradle -p android --no-daemon bundleRelease "-PplayVersionCode=$code" "-PplayVersionName=$name"
+          mkdir -p play-output
+          cp android/app/build/outputs/bundle/release/app-release.aab "play-output/$artifact"
+          if [[ -n "$PLAY_KEYSTORE_BASE64" ]]; then jarsigner -verify "play-output/$artifact"; fi
+          cp android/play-store/*.md play-output/
+          cp android/play-store/*.png play-output/
+          if [[ -n "$PLAY_CERT_SHA256" ]]; then
+            node android/play-store/digital-asset-links.mjs play-output/assetlinks.json "$PLAY_CERT_SHA256"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docente-em-dia-google-play-${{ github.run_number }}
+          path: play-output/
+          if-no-files-found: error
+          retention-days: 30

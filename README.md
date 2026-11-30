@@ -107,3 +107,7 @@ A rota `/` apresenta o produto e os planos. O aplicativo está em `/app.html`. U
 Em **Administração → Links de pagamento**, salve uma URL HTTPS para cada plano. As duas páginas consultam o mesmo cadastro e encaminham ao checkout externo. O mensal custa R$ 4,90 e o anual custa R$ 49,90. A publicação do link não confirma pagamento nem libera acesso automaticamente. O administrador continua emitindo códigos de acesso.
 
 A IA integrada ao navegador gera ideias para aulas e rascunhos de múltipla escolha em **Provas → Banco de questões → Gerar questão com IA**. O professor revisa antes de salvar. O fluxo usa a Prompt API do Chrome com Gemini Nano em ambiente compatível e mantém o conteúdo da geração no dispositivo.
+
+## Android e Google Play
+
+O projeto Android está em `android/`. Consulte o [guia de publicação](android/play-store/PUBLICACAO.md) e a [ficha em português](android/play-store/FICHA-PT-BR.md). O workflow Android gera o AAB e reúne os arquivos da loja a cada atualização da branch principal ou tag de versão.
