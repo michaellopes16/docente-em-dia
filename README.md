@@ -1,1 +1,89 @@
-# docente-em-dia
+# Docente em Dia
+
+Aplicativo web para planejar aulas, acompanhar orientações e projetos, registrar notas e montar provas com cartão-resposta corrigido pela câmera ou por foto.
+
+[Aplicativo publicado](https://docente-em-dia.netlify.app)
+
+## Arquitetura
+
+| Camada | Arquivos | Responsabilidade |
+| --- | --- | --- |
+| Interface web | `dist/index.html`, `dist/style.css`, `dist/app.js` | Navegação, calendário, disciplinas, orientações, projetos e notas. A interface usa JavaScript com módulos ES. |
+| Avaliações | `src/exams.js`, `src/exam-model.js` | Banco de questões, montagem de provas, impressão, pontuação e versionamento do cartão-resposta. |
+| Editor de questões | `src/question-format.js` | Formatação visual, conversão de questões antigas em Markdown, sanitização do HTML com DOMPurify e equações em MathML com KaTeX. |
+| Cartão-resposta | `src/answer-sheet.js` | Desenha o cartão em Canvas, identifica a versão pelo QR Code e lê as bolhas usando a geometria do cartão. |
+| Conta no navegador | `dist/account.js` | Cadastro, login, logout e sincronização com a função de conta. |
+| API e persistência | `netlify/functions/account.mjs` | Sessões, validação de origem e gravação dos dados por conta usando Netlify Blobs. |
+| Publicação e PWA | `netlify.toml`, `dist/sw.js`, `dist/app.webmanifest` | Configuração de build e funções, manifesto instalável e cache dos arquivos da interface. |
+
+No build, o esbuild gera `dist/exams.js` a partir de `src/exams.js`. Altere o módulo em `src/` e regenere o bundle. Os demais arquivos da interface em `dist/` são fontes editadas diretamente.
+
+### Autenticação e armazenamento
+
+A função `/.netlify/functions/account` registra usuários com nome de usuário e senha. As senhas são derivadas com scrypt e sal individual. O navegador recebe um cookie de sessão com atributos `HttpOnly`, `Secure` e `SameSite=Lax`. A API lê e grava os dados usando a identidade da sessão, e controla gravações concorrentes com ETags.
+
+| Requisição | Operação |
+| --- | --- |
+| `POST ?action=register` | Cria conta e inicia sessão. |
+| `POST ?action=login` | Valida as credenciais e inicia sessão. |
+| `POST ?action=logout` | Encerra a sessão. |
+| `GET` | Recupera a conta, o espaço de trabalho e a revisão corrente. |
+| `PUT` | Grava o espaço de trabalho se a revisão enviada ainda for a atual. |
+
+### Fluxo da prova
+
+1. O professor cadastra questões na disciplina e monta uma prova com as questões selecionadas.
+2. O editor imprime a prova com a logo opcional e o cartão-resposta no cabeçalho ou no final. O QR do cartão identifica a prova e a versão.
+3. A leitura decodifica o QR com jsQR, alinha a imagem e mede as marcas em cada bolha. Respostas em branco ou duvidosas ficam disponíveis para revisão.
+4. Alterações no banco atualizam as provas vinculadas. Se a ordem, o número de alternativas ou a resposta correta mudar, o sistema preserva a referência usada para corrigir cartões de versões anteriores.
+
+## Como rodar localmente
+
+1. Instale **Git** e **Node.js 24** com npm.
+2. Abra o repositório no GitHub, copie o endereço HTTPS no botão **Code** e rode `git clone <URL-DO-REPOSITORIO>`. Depois entre na pasta:
+
+   ```bash
+   cd docente-em-dia
+   npm ci
+   ```
+
+3. Gere o bundle das avaliações:
+
+   ```bash
+   npm run build
+   ```
+
+4. Inicie a interface e a função de conta com o Netlify Dev:
+
+   ```bash
+   npx netlify-cli dev --offline --dir dist --port 8888 --no-open
+   ```
+
+5. Abra [http://localhost:8888](http://localhost:8888). Use **Criar uma conta** com dados fictícios e uma senha de pelo menos 12 caracteres. O ambiente local usa armazenamento de desenvolvimento.
+6. Cadastre uma disciplina, adicione questões em **Provas → Banco de questões** e monte uma prova. Edite **Cabeçalho e instruções** para selecionar a logo e a posição do cartão. Use **Imprimir prova** e confira a leitura em **Corrigir com QR**.
+
+## Como implementar e validar mudanças
+
+1. Identifique no quadro de arquitetura o módulo responsável. Para alterações em avaliações, edite `src/`; para autenticação, verifique `dist/account.js` e `netlify/functions/account.mjs`.
+2. Rode `npm run build` após alterações em `src/`. Reinicie o Netlify Dev se alterar a configuração ou as funções.
+3. Teste o fluxo alterado no navegador. Para impressão, confira a prévia e o PDF gerado. Para correção, teste um cartão completo com uma resposta certa, uma errada, uma em branco e uma marcação dupla.
+4. Se modificar arquivos da interface que entram no cache offline, atualize o identificador do cache em `dist/sw.js`. Inclua o bundle atualizado no commit quando alterar `src/`.
+
+## Como publicar na Netlify
+
+1. Na Netlify, importe o repositório pelo GitHub ou abra um projeto existente em sua equipe. O arquivo `netlify.toml` define o comando `npm run build`, a pasta pública `dist` e as funções em `netlify/functions`.
+2. Se usar a CLI, faça login e vincule a pasta ao projeto antes de publicar:
+
+   ```bash
+   npx netlify-cli login
+   npx netlify-cli link
+   npx netlify-cli deploy --prod
+   ```
+
+3. Abra o endereço de produção e verifique cadastro, login e persistência dos dados. Para disponibilizar a entrada do aplicativo a outros professores, configure a visibilidade do projeto na Netlify como pública. O aplicativo exige sua própria sessão para acessar o espaço de trabalho.
+
+O uso da câmera depende da permissão do navegador. A opção de enviar uma foto permanece disponível no leitor do cartão-resposta.
+
+### Variações da mesma prova
+
+Em **Provas**, use **Gerar variação** na prova original. Cada clique cria outra prova com as questões e alternativas embaralhadas e recalcula as letras corretas. Use o cartão-resposta e o gabarito da variação correspondente ao imprimir e corrigir. A variação tem seu próprio QR Code e continua vinculada às questões do banco.

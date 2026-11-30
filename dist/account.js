@@ -1,0 +1,88 @@
+const endpoint='/.netlify/functions/account'
+export function createAccount({load,read,render,notify,esc}) {
+  const enabled=!location.hostname.endsWith('.chatgpt.site')
+  let user=null, status='checking', mode='login', revision=null
+  let pending=Promise.resolve(), conflict=false, failed=false
+
+  async function api(method='GET',action='',body) {
+    const response=await fetch(endpoint+(action?'?action='+action:''),{
+      method,cache:'no-store',
+      ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    })
+    if(response.status===401&&method==='GET')return {user:null}
+    const result=await response.json().catch(()=>({}))
+    if(!response.ok)throw Object.assign(new Error(result.error||'Serviço indisponível. Tente novamente.'),{status:response.status})
+    return result
+  }
+  async function refresh(){
+    const account=await api()
+    user=account.user
+    revision=account.revision??null
+    conflict=false
+    failed=false
+    status=user?'ready':'signedOut'
+    if(user)load(account.data)
+    render()
+    if(user&&!account.data)save()
+  }
+  function save(){
+    if(!enabled||!user||conflict)return
+    const snapshot=structuredClone(read())
+    const currentUser=user
+    pending=pending.then(async()=>{
+      if(user!==currentUser||conflict)return
+      try {
+        const result=await api('PUT','',{data:snapshot,revision})
+        revision=result.revision
+        failed=false
+      } catch(error){
+        conflict=error.status===409
+        failed=true
+        notify(error.status===401?'Sua sessão expirou. As últimas alterações não foram sincronizadas.':error.message)
+      }
+    })
+  }
+  function gate(view){
+    if(!enabled||status==='ready')return false
+    if(status==='checking'){
+      view.innerHTML='<section class="login-card"><p role="status">Carregando seu espaço…</p></section>'
+      return true
+    }
+    const register=mode==='register'
+    view.innerHTML='<section class="login-card"><span class="eyebrow">DOCENTE EM DIA</span><h1>'+ (register?'Crie sua conta':'Acesse seu espaço')+'</h1>'+
+      '<p>Organize seu semestre, prepare aulas e monte avaliações em um só lugar.</p><form id="accountForm">'+
+      '<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>'+
+      '<label>Senha<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"></label>'+
+      '<button class="btn primary" type="submit">'+(register?'Criar conta':'Entrar')+'</button>'+
+      '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':'Criar uma conta')+'</button>'+
+      '<p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'
+    view.querySelector('#accountSwitch').onclick=()=>{mode=register?'login':'register';render()}
+    view.querySelector('#accountForm').onsubmit=async event=>{
+      event.preventDefault()
+      const form=event.currentTarget, submit=form.querySelector('[type=submit]')
+      const message=form.querySelector('#accountMessage')
+      submit.disabled=true
+      message.textContent='Aguarde…'
+      try {
+        await api('POST',register?'register':'login',Object.fromEntries(new FormData(form)))
+        await refresh()
+      } catch(error){message.textContent=error.message}
+      finally{submit.disabled=false}
+    }
+    return true
+  }
+  return {
+    enabled,gate,save,
+    get user(){return user},
+    start(){if(enabled)refresh().catch(()=>{status='error';render()})},
+    profile(){
+      return user?'<span class="avatar">P</span><div>'+esc(user)+'<small>Professor</small></div>':''
+    },
+    async logout(){
+      await pending
+      if(failed&&!confirm('Há alterações sem sincronizar. Sair mesmo assim?'))return
+      try {await api('POST','logout');user=null;load(null);status='signedOut';mode='login';render()}
+      catch(error){notify(error.message)}
+    }
+  }
+}

@@ -1,0 +1,104 @@
+import { createHash, randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import { getStore } from '@netlify/blobs'
+
+const scrypt=promisify(derive)
+const lifetime=7*24*60*60
+const cookieName='__Host-docente'
+const hash=text=>createHash('sha256').update(text).digest('hex')
+const reply=(body,status=200,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}})
+const cookie=(token,age)=>`${cookieName}=${token}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`
+const tokenFor=request=>request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-docente=([a-f0-9]{64})(?:;|$)/)?.[1]
+const store=()=>getStore({name:'docente-v1',consistency:'strong'})
+
+async function readBody(request, limit) {
+  const reader=request.body?.getReader()
+  if(!reader)throw new Error('empty')
+  const chunks=[]
+  let size=0
+  while(true){
+    const {done,value}=await reader.read()
+    if(done)break
+    size+=value.byteLength
+    if(size>limit){await reader.cancel();throw new Error('limit')}
+    chunks.push(value)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+async function throttle(blobs,ip) {
+  const bucket=Math.floor(Date.now()/900000)
+  const key='attempt/'+hash(ip)
+  for(let retry=0;retry<5;retry++){
+    const entry=await blobs.getWithMetadata(key,{type:'json'})
+    const count=entry?.data.bucket===bucket?entry.data.count:0
+    if(count>=25)return false
+    const result=await blobs.setJSON(key,{bucket,count:count+1},entry?{onlyIfMatch:entry.etag}:{onlyIfNew:true})
+    if(result.modified)return true
+  }
+  return false
+}
+
+async function authenticate(blobs,request,context,action) {
+  if(!await throttle(blobs,context.ip??'unknown'))return reply({error:'Muitas tentativas. Aguarde alguns minutos.'},429)
+  const {username,password}=await readBody(request,8192)
+  const login=typeof username==='string'?username.trim().toLowerCase():''
+  if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)||typeof password!=='string'||password.length<12||password.length>128){
+    return reply({error:'Use um usuário de 3 a 40 caracteres e uma senha de 12 a 128 caracteres.'},400)
+  }
+  const key='user/'+hash(login)
+  if(action==='register'){
+    const salt=randomBytes(16).toString('hex')
+    const digest=(await scrypt(password,salt,64)).toString('hex')
+    const written=await blobs.setJSON(key,{salt,digest},{onlyIfNew:true})
+    if(!written.modified)return reply({error:'Este nome de usuário está indisponível.'},409)
+  }else{
+    const account=await blobs.get(key,{type:'json'})
+    const digest=await scrypt(password,account?.salt??'unregistered-user',64)
+    if(!account||!timingSafeEqual(Buffer.from(account.digest,'hex'),digest))return reply({error:'Usuário ou senha incorretos.'},401)
+  }
+  const token=randomBytes(32).toString('hex')
+  await blobs.setJSON('session/'+hash(token),{login,expires:Date.now()+lifetime*1000})
+  return reply({user:login},200,{'Set-Cookie':cookie(token,lifetime)})
+}
+
+export default async function handler(request,context) {
+  const url=new URL(request.url)
+  const action=url.searchParams.get('action')
+  if(request.method!=='GET'&&request.headers.get('origin')!==url.origin)return reply({error:'Origem não autorizada.'},403)
+  try {
+    const blobs=store()
+    if(request.method==='POST'&&['register','login'].includes(action))return await authenticate(blobs,request,context,action)
+    const token=tokenFor(request)
+    if(!token)return reply({user:null},401)
+    const sessionKey='session/'+hash(token)
+    if(request.method==='POST'&&action==='logout'){
+      await blobs.delete(sessionKey)
+      return reply({user:null},200,{'Set-Cookie':cookie('',0)})
+    }
+    const session=await blobs.get(sessionKey,{type:'json'})
+    if(!session||session.expires<=Date.now()){
+      if(session)await blobs.delete(sessionKey)
+      return reply({user:null},401,{'Set-Cookie':cookie('',0)})
+    }
+    const workspace='workspace/'+hash(session.login)
+    if(request.method==='GET'){
+      const entry=await blobs.getWithMetadata(workspace,{type:'json'})
+      return reply({user:session.login,data:entry?.data??null,revision:entry?.etag??null})
+    }
+    if(request.method==='PUT'){
+      const {data,revision}=await readBody(request,3_500_000)
+      if(!data||!Array.isArray(data.subjects)||!Array.isArray(data.lessons)||!(revision===null||typeof revision==='string')){
+        return reply({error:'Dados do espaço inválidos.'},400)
+      }
+      const result=await blobs.setJSON(workspace,data,revision?{onlyIfMatch:revision}:{onlyIfNew:true})
+      if(!result.modified)return reply({error:'Outra sessão alterou o espaço. Recarregue a página antes de continuar.'},409)
+      return reply({revision:result.etag})
+    }
+    return reply({error:'Operação indisponível.'},405)
+  } catch (error) {
+    if(error instanceof SyntaxError||['empty','limit'].includes(error.message))return reply({error:'Dados inválidos ou acima do limite permitido.'},400)
+    console.error('Falha de autenticação ou armazenamento',error.name)
+    return reply({error:'Serviço indisponível. Tente novamente.'},503)
+  }
+}

@@ -1,0 +1,529 @@
+import QRCode from 'qrcode'
+import jsQR from 'jsqr'
+import {formatQuestion,editableQuestion,cleanRich,validQuestionImage,compressQuestionImage} from './question-format.js'
+import {drawAnswerSheet,readAnswerSheet} from './answer-sheet.js'
+import {letters,encodeKey,decodeKey,scoreAnswer,syncExamQuestions,keepPreviousCard,generateVariant} from './exam-model.js'
+
+export function createExams({state,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify}) {
+  let subjectId='', tab='bank', key=null, answers=[]
+  let draft=null, drag=null, draftSearch='', uploadedImage='', formatRange=null
+  let camera=null, cameraRequest=0, frame=0
+  const banks=()=>state().questionBank??=[]
+  const exams=()=>state().exams??=[]
+  const currentSubject=()=>subject(subjectId)??state().subjects[0]
+  const choices=()=>Array.from(letters,l=>[l,l])
+  let syncPending=false
+  function refreshQuestions(){
+    const bank=new Map(banks().map(q=>[q.id,q]))
+    for(const exam of exams())if(syncExamQuestions(exam,bank))syncPending=true
+    if(draft)syncExamQuestions(draft,bank)
+  }
+  function renderPage(){
+    refreshQuestions()
+    const s=currentSubject()
+    const tabs='<div class="exam-tabs" aria-label="Área de avaliações">'+
+      [['bank','Banco de questões'],['list','Provas'],['scan','Corrigir com QR']].map(([id,label])=>
+      '<button class="btn" data-action="examTab" data-id="'+id+'" aria-pressed="'+(id===tab)+'">'+label+'</button>').join('')+'</div>'
+    const title=heading('AVALIAÇÕES','Provas','Crie questões, monte provas e confira respostas com o gabarito.', '')
+    if(draft&&tab==='list')return builderPage()
+    if(tab==='scan')return title+tabs+scanner()
+    if(!s)return title+tabs+empty('Cadastre uma disciplina para começar.')
+    subjectId=s.id
+    const selector='<label class="exam-subject">Disciplina<select id="examSubject">'+options(subjectOptions(),s.id)+'</select></label>'
+    const create=tab==='bank'?button('+ Nova questão','questionEdit','primary'):button('+ Nova prova','examEdit','primary')
+    const list=tab==='bank'?banks().filter(q=>q.subject===s.id).map(q=>
+      questionCard(q,button('Editar','questionEdit','',q.id))):
+      exams().filter(e=>e.subject===s.id).map(e=>'<article class="listcard"><h3>'+esc(e.title)+'</h3><p>'+e.questions.length+' questões</p><div class="tools">'+
+      button('Imprimir prova','examPrint','',e.id)+button('Cartão-resposta','examSheet','',e.id)+button('Gabarito QR','examKey','',e.id)+button('Editar','examEdit','',e.id)+(e.variantOf?'':button('Gerar variação','examVariant','',e.id))+'</div></article>')
+    return title+tabs+'<div class="exam-controls">'+selector+create+'</div><div class="grid">'+
+      (list.join('')||empty(tab==='bank'?'Adicione a primeira questão desta disciplina.':'Monte uma prova usando as questões desta disciplina.'))+'</div>'
+  }
+  function questionBody(q,showCorrect){
+    const image=validQuestionImage(q.image??'')
+    const format=text=>formatQuestion(text,q.rich)
+    return '<div class="question-text">'+format(q.prompt)+'</div>'+
+      (image?'<figure class="question-image"><img src="'+esc(image)+'" alt="'+esc(q.imageAlt||'Imagem da questão')+'" referrerpolicy="no-referrer"></figure>':'')+
+      '<ol class="question-options" type="A">'+q.alternatives.map((text,i)=>
+        '<li'+(showCorrect&&letters[i]===q.correct?' class="correct-option"':'')+'>'+format(text)+'</li>').join('')+'</ol>'
+  }
+  function questionCard(q,actions,number){
+    return '<article class="listcard question-card"'+(number!==undefined?' draggable="true" data-question="'+esc(q.id)+'" data-position="'+number+'"':'')+'>'+
+      '<span class="eyebrow">'+(number>0?'Questão '+number+' · ':'')+esc(q.topic||'Questão objetiva')+'</span>'+
+      questionBody({...q,rich:q.rich??false},true)+'<div class="tools">'+actions+'</div></article>'
+  }
+  const formatTools=[
+    ['Negrito','bold','<b>B</b>'],['Itálico','italic','<i>I</i>'],
+    ['Sublinhado','underline','<u>U</u>'],['Tachado','strikeThrough','<s>S</s>'],
+    ['Subscrito','subscript','x<sub>2</sub>'],['Sobrescrito','superscript','x<sup>2</sup>'],
+    ['Lista','insertUnorderedList','•≡'],['Lista numerada','insertOrderedList','1≡'],
+    ['Título','heading','H'],['Código','code','&lt;/&gt;'],['Equação','equation','∑'],
+    ['Desfazer','undo','↶'],['Refazer','redo','↷'],['Limpar estilo','removeFormat','T×']
+  ]
+  const textFields=[['prompt','Enunciado'],...Array.from(letters,(letter,i)=>['alt'+i,'Alternativa '+letter])]
+  const editables=form=>Array.from(form.querySelectorAll('[data-rich-field]'))
+  function editorValues(form){
+    return Object.fromEntries(editables(form).map(field=>[
+      field.dataset.richField,field.textContent.trim()?cleanRich(field.innerHTML):''
+    ]))
+  }
+  function previewQuestion(form){
+    const values=Object.fromEntries(new FormData(form))
+    const text=editorValues(form)
+    form.querySelector('#questionPreview').innerHTML=questionBody({
+      rich:'html',prompt:text.prompt,image:values.image.trim()||uploadedImage,imageAlt:values.imageAlt,
+      correct:values.correct,alternatives:Array.from(letters,(_,i)=>text['alt'+i])
+    },true)
+  }
+  function formatSelection(action){
+    const form=document.querySelector('#editor')
+    const field=editables(form).find(field=>!field.hidden)
+    field.focus()
+    const selection=window.getSelection()
+    if(formatRange&&field.contains(formatRange.commonAncestorContainer)){
+      selection.removeAllRanges()
+      selection.addRange(formatRange)
+    }
+    if(action==='code'||action==='equation'){
+      const selected=selection.toString()
+      if(action==='code'){
+        document.execCommand('insertHTML',false,'<pre><code>'+esc(selected||'// Digite o código aqui')+'</code></pre><p><br></p>')
+      }else{
+        const formula=window.prompt('Digite a equação em LaTeX',selected||'x^2')
+        if(!formula?.trim())return
+        field.focus()
+        if(formatRange&&field.contains(formatRange.commonAncestorContainer)){
+          selection.removeAllRanges()
+          selection.addRange(formatRange)
+        }
+        document.execCommand('insertHTML',false,'<span data-equation="inline">'+esc(formula.trim())+'</span>&nbsp;')
+      }
+    }else if(action==='heading')document.execCommand('formatBlock',false,'h3')
+    else document.execCommand(action)
+    previewQuestion(form)
+  }
+  function editQuestion(id){
+    const q=banks().find(x=>x.id===id)
+    uploadedImage=q?.image?.startsWith('data:')?q.image:''
+    formatRange=null
+    const fieldPicker='<label>Editar campo<select id="richField">'+options(textFields,'prompt')+'</select></label>'
+    const fields=textFields.map(([name,label],i)=>'<div class="rich-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="'+label+
+      '" data-rich-field="'+name+'"'+(i?' hidden':'')+'>'+editableQuestion(i?q?.alternatives[i-1]:q?.prompt,q?.rich)+'</div>').join('')
+    editor(q?'Editar questão':'Nova questão',
+      '<div class="question-workspace"><section class="question-compose">'+
+      input('Assunto','topic',q?.topic,'text','maxlength="80"')+
+      '<div class="question-field-picker">'+fieldPicker+select('Resposta correta','correct',choices(),q?.correct??'A')+'</div>'+
+      '<div class="rich-editor"><div class="format-tools" role="toolbar" aria-label="Formatação">'+
+      formatTools.map(([label,cmd,icon])=>button('<span class="format-icon" aria-hidden="true">'+icon+'</span>'+label,'formatQuestion','',cmd)).join('')+'</div>'+fields+'</div>'+
+      '<details class="question-media"><summary>Imagem da questão</summary>'+
+      input('Link HTTPS da imagem','image',q?.image?.startsWith('https:')?q.image:'','url','maxlength="2000"')+
+      '<label>Imagem do dispositivo<input id="questionImage" type="file" accept="image/*"></label>'+
+      '<div class="tools">'+button('Remover imagem','removeQuestionImage')+'<small id="questionImageStatus" role="status"></small></div>'+
+      input('Descrição da imagem','imageAlt',q?.imageAlt,'text','maxlength="240"')+
+      '</details></section><section class="panel question-live"><h3>Prévia da questão</h3><div id="questionPreview"></div></section></div>',
+      values=>{
+        const {prompt,...text}=editorValues(document.querySelector('#editor'))
+        const alternatives=Array.from(letters,(_,i)=>text['alt'+i])
+        const last=alternatives.findLastIndex(Boolean)
+        if(!prompt||prompt.length>20000||alternatives.some(a=>a.length>8000)||!alternatives[0]||!alternatives[1]||
+          alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(values.correct)]){
+          notify('Preencha o enunciado, as alternativas em sequência e a resposta correta. Enunciados ou alternativas muito longos devem ser reduzidos.')
+          return false
+        }
+        const image=values.image.trim()||uploadedImage
+        if(image&&!validQuestionImage(image)){notify('Informe um link de imagem HTTPS válido.');return false}
+        const next={rich:'html',image,imageAlt:values.imageAlt.trim(),id:q?.id??crypto.randomUUID(),subject:q?.subject??subjectId,
+          topic:values.topic.trim(),prompt,alternatives:alternatives.slice(0,last+1),correct:values.correct}
+        if(q)Object.assign(q,next)
+        else banks().push(next)
+        refreshQuestions()
+        syncPending=false
+      },q?()=>banks().splice(banks().indexOf(q),1):null,'','question-dialog')
+    const form=document.querySelector('#editor')
+    form.querySelector('.format-tools').onmousedown=event=>{if(event.target.closest('button'))event.preventDefault()}
+    for(const field of editables(form)){
+      const remember=()=>{
+        const selection=window.getSelection()
+        if(selection.rangeCount&&field.contains(selection.anchorNode))formatRange=selection.getRangeAt(0).cloneRange()
+      }
+      field.onkeyup=remember
+      field.onpointerup=remember
+      field.onblur=remember
+      field.onpaste=event=>{
+        event.preventDefault()
+        document.execCommand('insertText',false,event.clipboardData.getData('text/plain'))
+        previewQuestion(form)
+      }
+    }
+    previewQuestion(form)
+  }
+  function editExam(id,render){
+    const exam=exams().find(item=>item.id===id)
+    draft={
+      id:exam?.id, title:exam?.title??'', institution:exam?.header?.institution??'', logo:exam?.header?.logo??'',
+      teacher:exam?.header?.teacher??'', group:exam?.header?.group??subject(subjectId)?.group??'',
+      date:exam?.header?.date??'', headerText:exam?.header?.text??'', instructions:exam?.instructions??'',
+      sheetPlacement:exam?.sheetPlacement??'end',questions:structuredClone(exam?.questions??[])
+    }
+    draftSearch=''
+    render()
+  }
+  function bankCards(){
+    const query=draftSearch.trim().toLocaleLowerCase('pt-BR')
+    return banks().filter(q=>q.subject===subjectId&&
+      !draft.questions.some(item=>item.id===q.id)&&
+      (!query||[q.topic,q.prompt,...q.alternatives].join(' ').toLocaleLowerCase('pt-BR').includes(query)))
+      .map(q=>questionCard(q,button('+ Adicionar','addExamQuestion','',q.id),0)).join('')||empty('Nenhuma questão disponível. Crie uma questão ou ajuste a busca.')
+  }
+  function logoMarkup(source){
+    const image=validQuestionImage(source??'')
+    return image?'<img class="institution-logo" src="'+esc(image)+'" alt="Logo da instituição">':''
+  }
+  function updateLogoPreview(){
+    const container=document.querySelector('#examLogoPreview')
+    if(!container||!draft)return
+    container.innerHTML=logoMarkup(draft.logo)
+    container.hidden=!container.firstElementChild
+    document.querySelector('#removeExamLogo').hidden=container.hidden
+  }
+  function builderPage(){
+    return heading('AVALIAÇÕES',draft.id?'Editar prova':'Montar prova','',button('Cancelar','closeBuilder')+
+      (draft.id?button('Excluir prova','removeExam','danger'):'')+'<button form="examBuilder" class="btn primary">Salvar prova</button>')+
+      '<form id="examBuilder"><details class="panel builder-header" open><summary>Cabeçalho e instruções</summary><div class="builder-fields">'+
+      input('Título da prova','title',draft.title,'text','required maxlength="100"')+
+      input('Instituição','institution',draft.institution,'text','maxlength="120"')+
+      '<div class="exam-logo-field"><label>Logo da instituição<input id="examLogoFile" type="file" accept="image/png,image/jpeg,image/webp"></label>'+
+      '<small id="examLogoStatus" role="status"></small><div id="examLogoPreview" aria-label="Prévia da logo"></div>'+
+      '<button type="button" id="removeExamLogo" class="btn" data-action="removeExamLogo">Remover logo</button></div>'+
+      input('Professor(a)','teacher',draft.teacher,'text','maxlength="100"')+
+      input('Turma','group',draft.group,'text','maxlength="100"')+input('Data da prova','date',draft.date,'date')+
+      area('Texto adicional do cabeçalho','headerText',draft.headerText)+area('Instruções para a turma','instructions',draft.instructions)+
+      select('Posição do cartão-resposta','sheetPlacement',[['end','Final da prova'],['header','Após o cabeçalho']],draft.sheetPlacement)+
+      '</div></details></form><div class="builder-columns"><section class="panel builder-panel"><div class="sectionhead"><h2>Banco de questões</h2>'+
+      button('+ Nova questão','questionEdit','')+'</div><label>Buscar questões<input id="draftSearch" type="search" value="'+esc(draftSearch)+'"></label>'+
+      '<div id="builderBank" class="builder-cards">'+bankCards()+'</div></section>'+
+      '<section class="panel builder-panel" data-exam-drop><div class="sectionhead"><h2>Sua prova</h2><small>'+draft.questions.length+' / 60 questões</small></div>'+
+      '<p class="muted">Arraste questões para cá ou use Adicionar. Reordene com as setas ou arrastando os cartões.</p>'+
+      '<div class="builder-cards">'+(draft.questions.map((q,i)=>questionCard(q,
+        (i>0?button('↑ Subir','raiseQuestion','',q.id):'')+(i<draft.questions.length-1?button('↓ Descer','lowerQuestion','',q.id):'')+
+        button('Remover','removeExamQuestion','',q.id),i+1)).join('')||empty('Arraste sua primeira questão para cá.'))+'</div></section></div>'
+  }
+  function changeDraft(render,operation,id,target){
+    if(!draft)return
+    const index=draft.questions.findIndex(q=>q.id===id)
+    if(operation==='add'){
+      const q=banks().find(q=>q.id===id&&q.subject===subjectId)
+      if(!q||index!==-1)return
+      if(draft.questions.length>=60){notify('A prova aceita até 60 questões.');return}
+      draft.questions.splice(target??draft.questions.length,0,structuredClone(q))
+    }else if(index!==-1){
+      if(operation==='remove')draft.questions.splice(index,1)
+      if(operation==='move'&&target>=0&&target<=draft.questions.length&&target!==index){
+        const [question]=draft.questions.splice(index,1)
+        draft.questions.splice(target,0,question)
+      }
+    }
+    const header=document.querySelector('.builder-header')
+    const wasOpen=header?.open
+    const active=document.activeElement?.dataset?.action
+    render()
+    if(header)document.querySelector('.builder-header').open=wasOpen
+    if(active)Array.from(document.querySelectorAll('.builder-columns [data-action]')).find(el=>el.dataset.action===active&&el.dataset.id===id)?.focus()
+  }
+  function saveDraft(save,render){
+    if(draft.logoLoading){notify('Aguarde o carregamento da logo.');return}
+    if(!draft.title.trim()||!draft.questions.length||draft.instructions.length>2000||draft.headerText.length>600){
+      notify('Informe um título, adicione questões e limite as instruções a 2.000 caracteres e o cabeçalho a 600.')
+      return
+    }
+    const exam=exams().find(e=>e.id===draft.id)
+    if(exam)keepPreviousCard(exam,draft.questions)
+    const next={id:draft.id??crypto.randomUUID(),subject:subjectId,title:draft.title.trim(),instructions:draft.instructions.trim(),
+      header:{logo:draft.logo,institution:draft.institution.trim(),teacher:draft.teacher.trim(),group:draft.group.trim(),date:draft.date,text:draft.headerText.trim()},
+      sheetPlacement:draft.sheetPlacement,sheetVersion:exam?exam.sheetVersion:crypto.randomUUID(),questions:draft.questions}
+    if(exam)Object.assign(exam,next)
+    else exams().push(next)
+    draft=null
+    save()
+    render()
+  }
+  async function printExam(id,teacher){
+    const exam=exams().find(x=>x.id===id)
+    if(!exam)return
+    const header=exam.header??{}
+    const details='<div class="exam-header">'+logoMarkup(header.logo)+'<div>'+[header.institution,subject(exam.subject)?.name,header.teacher&&'Professor(a): '+header.teacher,
+      header.group&&'Turma: '+header.group,header.date&&'Data: '+header.date.split('-').reverse().join('/'),header.text]
+      .filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+'</div></div>'
+    const print=document.createElement('article')
+    print.className='exam-paper'
+    print.innerHTML='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'+details+
+      (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Escaneie o QR Code na seção Provas para conferir as respostas.</p><ol class="printed-key">'+exam.questions.map(q=>'<li>'+esc(q.correct)+'</li>').join('')+'</ol>':
+      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol>'+
+      exam.questions.map(q=>'<li>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
+    if(!teacher||teacher==='sheet'){
+      const card=document.createElement('section')
+      card.className='exam-answer-card'
+      if(!teacher)card.innerHTML='<h2>Cartão-resposta</h2><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura.</p>'
+      const canvas=document.createElement('canvas')
+      canvas.setAttribute('aria-label','Cartão-resposta de '+exam.questions.length+' questões')
+      drawAnswerSheet(canvas,exam)
+      card.append(canvas)
+      if(!teacher&&exam.sheetPlacement==='header')print.querySelector('.exam-instructions').after(card)
+      else print.append(card)
+    } else if(teacher){
+      const image=new Image()
+      image.alt='QR Code do gabarito'
+      try {
+        image.src=await QRCode.toDataURL(encodeKey(exam),{width:420,errorCorrectionLevel:'M'})
+        await image.decode()
+      } catch {notify('Não foi possível gerar o QR Code.');return}
+      print.prepend(image)
+    }
+    document.querySelector('.exam-paper')?.remove()
+    document.body.append(print)
+    await Promise.race([Promise.all(Array.from(print.querySelectorAll('img'),img=>img.decode().catch(()=>{}))),new Promise(resolve=>setTimeout(resolve,3000))])
+    const clean=()=>print.remove()
+    window.addEventListener('afterprint',clean,{once:true})
+    window.print()
+  }
+  function scanner(){
+    if(!key)return '<section class="panel scanner"><h2>Corrigir cartão-resposta</h2><p>Use a câmera ou envie uma foto do cartão inteiro, com os quatro quadrados visíveis. Você também pode ler o QR do gabarito do professor para corrigir manualmente.</p><div class="tools">'+
+      button('Abrir câmera','scanCamera','primary')+'<label class="btn file-button">Enviar foto<input id="scanFile" type="file" accept="image/*"></label></div>'+
+      '<video id="examVideo" playsinline muted hidden></video><p id="scanStatus" role="status"></p></section>'
+    return '<section class="panel scanner"><div class="sectionhead"><div><span class="eyebrow">Resultado da leitura</span><h2>'+esc(key.title)+'</h2></div>'+button('Ler outro QR','resetScan')+'</div>'+
+      '<p>Confira as respostas detectadas. Use - para questão em branco e ? para marcação duvidosa. Você pode ajustar as letras antes de usar a pontuação.</p>'+
+      '<label>Respostas do estudante<input id="markedAnswers" placeholder="Ex.: A B C D · use - para pular" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
+      '<p id="scoreSummary" role="status"></p><div id="scoreTable"></div></section>'
+  }
+  function renderScore(){
+    const rows=scoreAnswer(key.answers,answers)
+    const total=rows.filter(r=>r.right).length
+    const review=answers.filter(a=>a==='?').length
+    const blank=rows.length-answers.filter(Boolean).filter(a=>a!=='-').length
+    document.querySelector('#scoreSummary').textContent=answers.length?total+' de '+rows.length+' corretas · '+blank+' em branco'+
+      (review?' · '+review+' para revisar (resultado provisório)':''):''
+    document.querySelector('#scoreTable').innerHTML='<table><thead><tr><th>Questão</th><th>Correta</th><th>Marcada</th></tr></thead><tbody>'+
+      rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+r.correct+'</td><td>'+esc(r.marked)+(r.marked==='?'?' Revisar':r.marked?(r.right?' ✓':' ×'):'—')+'</td></tr>').join('')+'</tbody></table>'
+  }
+  function stopCamera(){
+    cameraRequest++
+    cancelAnimationFrame(frame)
+    camera?.getTracks().forEach(track=>track.stop())
+    camera=null
+  }
+  function readImage(image){
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,1800/Math.max(image.videoWidth??image.width,image.videoHeight??image.height))
+    canvas.width=Math.max(1,(image.videoWidth??image.width)*scale)
+    canvas.height=Math.max(1,(image.videoHeight??image.height)*scale)
+    const context=canvas.getContext('2d',{willReadFrequently:true})
+    context.drawImage(image,0,0,canvas.width,canvas.height)
+    const pixels=context.getImageData(0,0,canvas.width,canvas.height)
+    const code=jsQR(pixels.data,canvas.width,canvas.height,{inversionAttempts:'dontInvert'})
+    if(!code)return null
+    if(code.data.startsWith('DOCENTE-SHEET1:'))return readAnswerSheet(pixels,code,exams())
+    const decoded=decodeKey(code.data)
+    return decoded?{decoded}:null
+  }
+  function accept(result,render){
+    if(!result||result.error)return false
+    stopCamera()
+    key=result.decoded??{title:result.exam.title,answers:result.exam.questions.map(q=>q.correct).join('')}
+    answers=result.marks??[]
+    render()
+    return true
+  }
+  async function startCamera(render){
+    const video=document.querySelector('#examVideo')
+    const status=document.querySelector('#scanStatus')
+    if(camera){stopCamera();video.hidden=true;status.textContent='Câmera fechada.';return}
+    const request=++cameraRequest
+    try {
+      status.textContent='Solicitando acesso à câmera…'
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+      if(request!==cameraRequest||!video.isConnected){stream.getTracks().forEach(t=>t.stop());return}
+      camera=stream
+      video.srcObject=stream
+      await video.play()
+      if(request!==cameraRequest)return
+      video.hidden=false
+      status.textContent='Aponte a câmera para o QR Code. Toque em Abrir câmera novamente para parar.'
+      let last=0
+      const scan=time=>{
+        if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)stopCamera();return}
+        if(video.readyState>=2&&time-last>200){
+          last=time
+          const result=readImage(video)
+          if(accept(result,render))return
+          if(result?.error)status.textContent=result.error
+        }
+        frame=requestAnimationFrame(scan)
+      }
+      frame=requestAnimationFrame(scan)
+    } catch {
+      if(request!==cameraRequest)return
+      stopCamera()
+      status.textContent='Câmera indisponível. Envie uma foto do QR Code.'
+    }
+  }
+  return {
+    renderPage,
+    afterRender(save,render){
+      if(syncPending){syncPending=false;save()}
+      if(tab==='scan'&&key&&document.querySelector('#scoreTable'))renderScore()
+      const form=document.querySelector('#examBuilder')
+      if(form){
+        updateLogoPreview()
+        form.onsubmit=event=>{event.preventDefault();Object.assign(draft,Object.fromEntries(new FormData(form)));saveDraft(save,render)}
+      }
+    },
+    dragEvent(event,render){
+      if(!draft)return
+      if(event.type==='dragstart'){
+        const card=event.target.closest('[data-question]')
+        if(!card)return
+        drag={id:card.dataset.question,from:Number(card.dataset.position)-1}
+        event.dataTransfer.setData('text/plain',drag.id)
+        event.dataTransfer.effectAllowed=drag.from<0?'copy':'move'
+      }
+      if(event.type==='dragend'){drag=null;document.querySelector('[data-exam-drop]')?.classList.remove('drop-active')}
+      const drop=event.target.closest('[data-exam-drop]')
+      if(!drop||!drag)return
+      if(event.type==='dragover'){event.preventDefault();drop.classList.add('drop-active');event.dataTransfer.dropEffect=drag.from<0?'copy':'move'}
+      if(event.type==='drop'){
+        event.preventDefault()
+        drop.classList.remove('drop-active')
+        const card=event.target.closest('[data-position]')
+        const target=card?Number(card.dataset.position)-1:draft.questions.length
+        const {from,id}=drag
+        drag=null
+        changeDraft(render,from<0?'add':'move',id,target)
+      }
+    },
+    stopCamera,
+    reset(){stopCamera();subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
+    actions:(render,persist)=>({
+      examTab:id=>{stopCamera();tab=id;render()},
+      examVariant:id=>{
+        const original=exams().find(e=>e.id===id)
+        if(!original)return
+        const related=exams().filter(e=>e.variantOf===id)
+        const variant=generateVariant(original,related)
+        if(!variant){notify('Não foi possível encontrar uma nova ordem para esta prova.');return}
+        let number=related.length+1
+        while(exams().some(e=>e.title===original.title.slice(0,78)+' · Variação '+number))number++
+        variant.title=original.title.slice(0,78)+' · Variação '+number
+        exams().push(variant)
+        persist()
+        render()
+        notify('Variação criada com cartão-resposta e gabarito próprios.')
+      },
+      questionEdit:editQuestion,examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
+      removeExam:()=>{if(confirm('Excluir esta prova?')){
+        const exam=exams().findIndex(e=>e.id===draft.id)
+        if(exam>=0)exams().splice(exam,1)
+        draft=null
+        persist()
+        render()
+      }},
+      addExamQuestion:id=>changeDraft(render,'add',id),
+      removeExamQuestion:id=>changeDraft(render,'remove',id),
+      raiseQuestion:id=>changeDraft(render,'move',id,draft.questions.findIndex(q=>q.id===id)-1),
+      lowerQuestion:id=>changeDraft(render,'move',id,draft.questions.findIndex(q=>q.id===id)+1),
+      formatQuestion:formatSelection,
+      removeExamLogo:()=>{
+        draft.logo=''
+        draft.logoRequest=null
+        draft.logoLoading=false
+        document.querySelector('#examLogoStatus').textContent=''
+        updateLogoPreview()
+      },
+      removeQuestionImage:()=>{
+        const form=document.querySelector('#editor')
+        uploadedImage=''
+        form.elements.namedItem('image').value=''
+        form.querySelector('#questionImage').value=''
+        form.querySelector('#questionImageStatus').textContent=''
+        previewQuestion(form)
+      },examPrint:id=>printExam(id,false),examKey:id=>printExam(id,true),examSheet:id=>printExam(id,'sheet'),
+      resetScan:()=>{key=null;answers=[];render()},scanCamera:()=>startCamera(render)
+    }),
+    async change(target,render){
+      if(target.id==='examLogoFile'){
+        const file=target.files[0]
+        if(!file||!draft)return
+        target.value=''
+        const pending=draft
+        const request=Symbol()
+        pending.logoRequest=request
+        pending.logoLoading=true
+        const status=message=>{
+          const node=document.querySelector('#examLogoStatus')
+          if(node)node.textContent=message
+        }
+        status('Preparando a logo…')
+        try {
+          const image=await compressQuestionImage(file,{transparent:true})
+          if(draft!==pending||pending.logoRequest!==request)return
+          pending.logo=image
+          updateLogoPreview()
+          status('Prévia da logo atualizada.')
+        }catch(error){
+          if(draft===pending&&pending.logoRequest===request)status(error.message)
+        }finally{
+          if(pending.logoRequest===request)pending.logoLoading=false
+        }
+        return
+      }
+      if(target.id==='richField'){
+        const form=target.form
+        for(const field of editables(form))field.hidden=field.dataset.richField!==target.value
+        formatRange=null
+        editables(form).find(field=>!field.hidden)?.focus()
+        return
+      }
+      if(target.id==='questionImage'&&target.files[0]){
+        const form=target.form, status=form.querySelector('#questionImageStatus')
+        const submit=form.querySelector('[type=submit]')
+        submit.disabled=true
+        status.textContent='Preparando imagem…'
+        try {
+          const image=await compressQuestionImage(target.files[0])
+          if(!target.isConnected)return
+          uploadedImage=image
+          form.elements.namedItem('image').value=''
+          status.textContent='Imagem pronta.'
+          previewQuestion(form)
+        } catch(error){if(target.isConnected)status.textContent=error.message}
+        finally {if(target.isConnected){target.value='';submit.disabled=false}}
+        return
+      }
+      if(target.id==='examSubject'){subjectId=target.value;render()}
+      if(target.id!=='scanFile'||!target.files[0])return
+      stopCamera()
+      const status=document.querySelector('#scanStatus')
+      document.querySelector('#examVideo').hidden=true
+      try {
+        const image=await createImageBitmap(target.files[0])
+        try {
+          const result=readImage(image)
+          if(status.isConnected&&!accept(result,render))status.textContent=result?.error??'QR Code do Docente em Dia não encontrado na foto.'
+        } finally {image.close()}
+      } catch {status.textContent='Não foi possível abrir a foto.'}
+      target.value=''
+    },
+    update(target){
+      if(target.matches('[data-rich-field]')){
+        previewQuestion(target.closest('form'))
+        return
+      }
+      if(target.form?.id==='examBuilder'){if(target.name)draft[target.name]=target.value;return}
+      if(target.id==='draftSearch'){draftSearch=target.value;document.querySelector('#builderBank').innerHTML=bankCards();return}
+      if(target.form?.id==='editor'&&target.form.querySelector('#questionPreview')&&target.id!=='questionImage'){
+        previewQuestion(target.form)
+      }
+      if(target.id!=='markedAnswers'||!key)return
+      answers=target.value.toUpperCase().replace(/[^A-E?-]/g,'').slice(0,key.answers.length).split('')
+      renderScore()
+    }
+  }
+}
