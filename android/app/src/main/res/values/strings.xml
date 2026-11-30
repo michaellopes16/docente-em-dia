@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Docente em Dia</string>
-    <string name="start_url">https://docente-em-dia.netlify.app/app</string>
-    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://docente-em-dia.netlify.app\" } }]</string>
+    <string name="start_url">https://docente-em-dia.vercel.app/app.html</string>
+    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://docente-em-dia.vercel.app\" } }]</string>
     <color name="brand_green">#0C3924</color>
 </resources>

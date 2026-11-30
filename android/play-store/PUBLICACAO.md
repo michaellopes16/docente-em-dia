@@ -1,6 +1,6 @@
 # Publicação Android do Docente em Dia
 
-O aplicativo Android abre a PWA em uma Trusted Web Activity. O pacote escolhido é `br.com.docenteemdia.app` e o destino é `https://docente-em-dia.netlify.app/app`. Confirme o identificador antes do primeiro envio à loja, pois ele passa a identificar o aplicativo e suas atualizações.
+O aplicativo Android abre a PWA em uma Trusted Web Activity. O pacote escolhido é `br.com.docenteemdia.app` e o destino é `https://docente-em-dia.vercel.app/app.html`. Confirme o identificador antes do primeiro envio à loja, pois ele passa a identificar o aplicativo e suas atualizações.
 
 ## 1. Build e assinatura
 
@@ -28,13 +28,13 @@ O AAB fica em `android/app/build/outputs/bundle/release/app-release.aab`. Para a
 1. No Google Play Console, crie **Docente em Dia** com idioma **Português do Brasil** e confirme o identificador definitivo.
 2. Ative o Play App Signing e use a chave de upload para assinar o AAB, conforme solicitado pelo Console.
 3. Em **Integridade do app**, copie o SHA-256 do **certificado de assinatura do aplicativo**, e não o da chave de upload.
-4. Configure `PLAY_CERT_SHA256` nas variáveis do GitHub. A próxima execução incluirá `assetlinks.json`. Publique esse arquivo em `dist/.well-known/assetlinks.json` na Netlify. Também é possível gerá-lo localmente com:
+4. Configure `PLAY_CERT_SHA256` nas variáveis do GitHub. A próxima execução incluirá `assetlinks.json`. Publique esse arquivo em `dist/.well-known/assetlinks.json` na Vercel. Também é possível gerá-lo localmente com:
 
    ```bash
    node android/play-store/digital-asset-links.mjs dist/.well-known/assetlinks.json "$PLAY_CERT_SHA256"
    ```
 
-5. Confirme resposta HTTP 200, conteúdo JSON e ausência de redirecionamentos em `https://docente-em-dia.netlify.app/.well-known/assetlinks.json`. Instale uma versão distribuída pelo Play e verifique a abertura em tela cheia.
+5. Confirme resposta HTTP 200, conteúdo JSON e ausência de redirecionamentos em `https://docente-em-dia.vercel.app/.well-known/assetlinks.json`. Instale uma versão distribuída pelo Play e verifique a abertura em tela cheia.
 
 ## 3. Ficha, políticas e testes
 

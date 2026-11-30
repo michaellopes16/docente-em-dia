@@ -85,3 +85,9 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
   #mobileMenu nav a span,#mobileMenu .sidebottom{display:block}
   .scan-result th,.scan-result td{white-space:normal;padding:6px 4px;font-size:13px}
 }
+
+.lesson-reminders{margin-top:18px}
+.lesson-reminders .sectionhead{margin-bottom:8px}
+.lesson-reminders ul{padding:0;margin:0;list-style:none;display:grid;gap:8px}
+.lesson-reminders li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lesson-reminders li button{text-align:left}

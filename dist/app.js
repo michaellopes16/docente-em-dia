@@ -1,3 +1,4 @@
+import {lessonCalendar} from './reminders.js'
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
@@ -11,7 +12,7 @@ const $ = selector => document.querySelector(selector)
 const id = () => crypto.randomUUID()
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'})
-const now = day.format(new Date())
+let now = day.format(new Date())
 const shift = (date,days) => {
   const target = new Date(date+'T12:00:00Z')
   target.setUTCDate(target.getUTCDate()+days)
@@ -122,6 +123,87 @@ function subjectBoard(s, lessons) {
     button('+ Nova aula','boardLesson','',s.id)+'</div><div class="list">'+
     (shown.map(lessonRow).join('')||empty(lessons.length?'Nenhuma aula com esse status.':'Nenhuma aula cadastrada nesta disciplina.'))+'</div></section>'
 }
+function tomorrowLessons(){
+  const tomorrow=shift(now,1)
+  return data.lessons.filter(lesson=>lesson.date===tomorrow&&lesson.status!=='done')
+}
+function reminderPanel(){
+  const lessons=tomorrowLessons()
+  return '<section class="panel lesson-reminders" aria-label="Lembretes de aula"><div class="sectionhead"><h2>Aulas de amanhã</h2>'+
+    button('Lembretes','lessonReminderSettings')+'</div>'+
+    (lessons.length?'<ul>'+lessons.map(lesson=>'<li>'+button(esc(lesson.title),'editLesson','',lesson.id)+' <small>'+esc(subject(lesson.subject)?.name)+'</small></li>').join('')+'</ul>':
+      '<p class="muted">Nenhuma aula prevista.</p>')+'</section>'
+}
+const reminderScope=()=>account.user??'local'
+function lessonReminderSettings(){
+  const browserAllowed='Notification' in window&&Notification.permission==='granted'&&localStorage.getItem('lesson-alert:'+reminderScope())==='on'
+  editor('Lembretes de aula',
+    '<p>Veja as aulas de amanhã na Agenda. Com o app aberto, você também pode receber um aviso do navegador.</p>'+
+    '<p>Para receber avisos com o app fechado, importe as aulas no calendário do celular e confira se o alerta da véspera foi mantido. Se uma aula mudar de data, atualize o evento no calendário.</p>'+
+    '<div class="tools">'+button(browserAllowed?'Desativar aviso no navegador':'Ativar aviso no navegador','toggleLessonAlerts')+
+    button('Baixar calendário (.ics)','downloadLessonCalendar')+'</div><p role="status" id="lessonAlertStatus"></p>',()=>false)
+  $('#actions').innerHTML=button('Concluir','closeLessonReminders')
+}
+async function showLessonAlert(){
+  if(!('Notification' in window)||Notification.permission!=='granted'||!navigator.serviceWorker)return
+  const scope=reminderScope()
+  if(localStorage.getItem('lesson-alert:'+scope)!=='on')return
+  const lessons=tomorrowLessons()
+  if(!lessons.length)return
+  const stamp=now+':'+JSON.stringify(lessons.map(lesson=>lesson.id).sort())
+  if(localStorage.getItem('lesson-alert-sent:'+scope)===stamp)return
+  const registration=await navigator.serviceWorker.getRegistration()
+  if(!registration||scope!==reminderScope())return
+  try{
+    await registration.showNotification('Aulas de amanhã',{
+      body:lessons.slice(0,3).map(lesson=>lesson.title).join(' · ')+(lessons.length>3?' e mais '+(lessons.length-3):''),
+      icon:'./icon.png',tag:'docente-amanha'
+    })
+    localStorage.setItem('lesson-alert-sent:'+scope,stamp)
+  }catch{}
+}
+async function toggleLessonAlerts(_,trigger){
+  const status=$('#lessonAlertStatus')
+  const key='lesson-alert:'+reminderScope()
+  if(!('Notification' in window)||!navigator.serviceWorker){
+    status.textContent='Este navegador não oferece avisos. Use o calendário do celular.'
+    return
+  }
+  if(localStorage.getItem(key)==='on'&&Notification.permission==='granted'){
+    localStorage.removeItem(key)
+    trigger.textContent='Ativar aviso no navegador'
+    status.textContent='Avisos do navegador desativados.'
+    return
+  }
+  trigger.disabled=true
+  try{
+    if(await Notification.requestPermission()!=='granted'){
+      status.textContent='O navegador não liberou os avisos. Confira as permissões ou use o calendário.'
+      return
+    }
+    localStorage.setItem(key,'on')
+    trigger.textContent='Desativar aviso no navegador'
+    status.textContent='Avisos ativados para este navegador.'
+    void showLessonAlert()
+  }catch{status.textContent='Não foi possível ativar o aviso. Use o calendário do celular.'}
+  finally{trigger.disabled=false}
+}
+async function downloadLessonCalendar(){
+  const lessons=byDate(data.lessons).filter(lesson=>lesson.date>=shift(now,1)&&lesson.status!=='done')
+  if(!lessons.length){$('#lessonAlertStatus').textContent='Nenhuma aula futura para exportar.';return}
+  const scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(reminderScope()))))
+    .slice(0,12).map(byte=>byte.toString(16).padStart(2,'0')).join('')
+  const blob=new Blob([lessonCalendar(lessons,id=>subject(id)?.name,scope)],{type:'text/calendar;charset=utf-8'})
+  const url=URL.createObjectURL(blob)
+  const download=document.createElement('a')
+  download.href=url
+  download.download='docente-lembretes.ics'
+  document.body.append(download)
+  download.click()
+  download.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),30000)
+  $('#lessonAlertStatus').textContent='Abra o arquivo no seu calendário e confira os avisos.'
+}
 function agenda() {
   const all=byDate(data.lessons)
   const visible=key=>!selectedSubjects.size||selectedSubjects.has(key)
@@ -130,7 +212,7 @@ function agenda() {
   const metrics=[['Aulas no calendário',all.length],['Planejadas',all.filter(a=>a.status==='ready').length],['Pendentes',all.filter(a=>a.status==='pending').length],['Ministradas',all.filter(a=>a.status==='done').length]]
   const filter=(key,label,pressed)=>'<button type="button" class="btn board-filter" data-action="filterBoard" data-id="'+esc(key)+'" aria-pressed="'+pressed+'">'+esc(label)+'</button>'
   return heading('Planejamento docente','Agenda de aulas','Organize o semestre e ajuste a sequência dos conteúdos.',button('+ Nova aula','newLesson','primary'))+
-    '<div class="metrics">'+metrics.map(([label,count])=>'<div class="metric"><span>'+label+'</span><strong>'+count+'</strong></div>').join('')+'</div>'+
+    reminderPanel()+'<div class="metrics">'+metrics.map(([label,count])=>'<div class="metric"><span>'+label+'</span><strong>'+count+'</strong></div>').join('')+'</div>'+
     '<div class="layout"><section class="calendar"><div class="sectionhead"><h2>Calendário do semestre</h2><select id="statusFilter" aria-label="Filtrar status">'+options([['','Todos os status'],...Object.entries(statuses)],statusFilter)+'</select></div>'+
     (data.subjects.length?'<div class="board-filters" role="group" aria-label="Filtrar quadros por disciplina">'+filter('','Todas',!selectedSubjects.size)+
       data.subjects.map(s=>filter(s.id,s.name+(s.group?' · '+s.group:''),selectedSubjects.has(s.id))).join('')+'</div>'+
@@ -216,6 +298,7 @@ const route = () => {
   return Object.hasOwn(pages,hash)?hash:'agenda'
 }
 function render() {
+  now=day.format(new Date())
   $('.top-logout').hidden=!account.user
   const institutionBadge=$('#institutionBadge')
   if(account.gate($('#view'))){
@@ -238,6 +321,7 @@ function render() {
   $('#crumb').textContent=menu[current][1]+(document.querySelector('meta[name=docente-validation]')?' · Ambiente de validação':'')
   $('#today').textContent=fmt(now,{day:'numeric',month:'long',year:'numeric'})
   $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,perfil:()=>profilePage({profile,heading,input,esc}),admin:administration})[current]()
+  if(!account.enabled||account.access?.active)void showLessonAlert()
   if(current==='perfil')bindProfile($('#profileForm'),profile,async next=>{
     const previous=data.profile
     const workspace=data
@@ -449,6 +533,7 @@ const account=createAccount({
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
 const actions={...examsFeature.actions(render,save),
+  lessonReminderSettings,toggleLessonAlerts,downloadLessonCalendar,closeLessonReminders:()=>$('#dialog').close(),
   reloadAdmin:loadAdmin,
   blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),
   revokeCode:label=>adminOperation('revoke-code',{label}),
@@ -506,4 +591,13 @@ menuClose.onclick=()=>mobileMenu.close()
 mobileMenu.addEventListener('click',event=>{
   if(event.target===mobileMenu||event.target.closest('a[href^="#"]'))mobileMenu.close()
 })
-if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{})
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&day.format(new Date())!==now)render()
+})
+setInterval(()=>{
+  if(day.format(new Date())!==now)render()
+  else if(!account.enabled||account.access?.active)void showLessonAlert()
+},60000)
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
+  if(!account.enabled||account.access?.active)return showLessonAlert()
+}).catch(()=>{})

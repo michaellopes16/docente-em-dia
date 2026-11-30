@@ -117,3 +117,13 @@ O projeto Android está em `android/`. Consulte o [guia de publicação](android
 Importe este repositório como projeto de validação na Vercel. O `vercel.json` prepara uma cópia independente da interface em `.vercel-preview/`, bloqueia indexação e permite câmera na mesma origem. O aplicativo usa dados de demonstração e armazena as alterações no navegador. Esse ambiente é adequado para montar, imprimir e testar cartões com dados fictícios, sem compartilhar contas, dados de estudantes ou checkouts da Netlify.
 
 A Netlify continua sendo o ambiente final com autenticação e persistência. Gere cartões novos para testar o layout compacto. Os cartões anteriores continuam disponíveis no ambiente onde a prova correspondente estiver cadastrada.
+
+## Lembretes de aula
+
+Abra **Agenda → Lembretes** para ativar o aviso no navegador. O app consulta as aulas do dia seguinte pelo horário de Brasília enquanto a página está aberta. A autorização e o controle dos avisos ficam neste navegador.
+
+Para receber alertas com o app fechado, use **Baixar calendário (.ics)** e importe o arquivo no seu calendário. Cada evento inclui um alerta para as 9h da véspera no horário local do calendário. Confira se o importador preservou os alertas e ajuste o evento no calendário caso a aula seja remarcada.
+
+## Aplicativo na Vercel e armazenamento
+
+A versão de produção usa https://docente-em-dia.vercel.app. O frontend e a rota de API intermediária rodam na Vercel. A rota encaminha as chamadas ao serviço de contas da Netlify. As contas e os dados acadêmicos salvos pelo usuário autenticado continuam no Netlify Blobs, no armazenamento `docente-v1`, com o espaço de trabalho separado por conta. A URL de validação usa dados locais por navegador, em `localStorage`, e esses dados ficam separados da conta de produção.

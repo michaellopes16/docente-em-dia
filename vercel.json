@@ -1,12 +1,14 @@
 {
   "framework": null,
-  "buildCommand": "npm run build && node scripts/vercel-preview.mjs",
-  "outputDirectory": ".vercel-preview",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {"source": "/.netlify/functions/account", "destination": "/api/account"}
+  ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        {"key": "X-Robots-Tag", "value": "noindex, nofollow"},
         {"key": "Permissions-Policy", "value": "camera=(self)"},
         {"key": "X-Content-Type-Options", "value": "nosniff"}
       ]
