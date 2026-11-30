@@ -255,7 +255,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       id:exam?.id, title:exam?.title??'', institution:exam?.header?.institution??'', logo:exam?.header?.logo??'',
       teacher:exam?.header?.teacher??'', group:exam?.header?.group??subject(subjectId)?.group??'',
       date:exam?.header?.date??'', headerText:exam?.header?.text??'', instructions:exam?.instructions??'',
-      sheetPlacement:exam?.sheetPlacement??'end',questions:structuredClone(exam?.questions??[])
+      sheetPlacement:exam?.sheetPlacement??'end', printColumns:exam?.printColumns==='2'?'2':'1', questions:structuredClone(exam?.questions??[])
     }
     draftSearch=''
     render()
@@ -293,6 +293,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       input('Turma','group',draft.group,'text','maxlength="100"')+input('Data da prova','date',draft.date,'date')+
       area('Texto adicional do cabeçalho','headerText',draft.headerText)+area('Instruções para a turma','instructions',draft.instructions)+
       select('Posição do cartão-resposta','sheetPlacement',[['end','Final da prova'],['header','Após o cabeçalho']],draft.sheetPlacement)+
+      select('Colunas na impressão','printColumns',[['1','Uma coluna'],['2','Duas colunas']],draft.printColumns)+
       '</div></details></form><div class="builder-columns"><section class="panel builder-panel"><div class="sectionhead"><h2>Banco de questões</h2>'+
       button('+ Nova questão','questionEdit','')+'</div><label>Buscar questões<input id="draftSearch" type="search" value="'+esc(draftSearch)+'"></label>'+
       '<div id="builderBank" class="builder-cards">'+bankCards()+'</div></section>'+
@@ -336,7 +337,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(exam)keepPreviousCard(exam,draft.questions)
     const next={id:draft.id??crypto.randomUUID(),subject:subjectId,title:draft.title.trim(),instructions:draft.instructions.trim(),
       header:{logo:draft.logo,institution:draft.institution.trim(),teacher:draft.teacher.trim(),group:draft.group.trim(),date:draft.date,text:draft.headerText.trim()},
-      sheetPlacement:draft.sheetPlacement,sheetVersion:exam?exam.sheetVersion:crypto.randomUUID(),questions:draft.questions}
+      sheetPlacement:draft.sheetPlacement,printColumns:draft.printColumns==='2'?'2':'1',sheetVersion:exam?exam.sheetVersion:crypto.randomUUID(),questions:draft.questions}
     if(exam)Object.assign(exam,next)
     else exams().push(next)
     draft=null
@@ -353,10 +354,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       .filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+'</div></div>'
     const print=document.createElement('article')
     print.className='exam-paper'
+    const questionListClass=exam.printColumns==='2'?' class="exam-print-two-columns"':''
     print.innerHTML='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'+details+
       (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Confira as respostas objetivas e as referências para correção manual.</p><ol>'+
         exam.questions.map(q=>'<li>'+(objective(q)?'<strong>'+esc(q.correct)+'</strong>':questionBody(q,true))+'</li>').join('')+'</ol>':
-      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol>'+
+      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol'+questionListClass+'>'+
       exam.questions.map(q=>'<li><small>'+formatPoints(pointsOf(q))+' pts</small>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
     if(rows.length&&(!teacher||teacher==='sheet')){
       const card=document.createElement('section')

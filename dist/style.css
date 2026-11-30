@@ -91,3 +91,17 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
 .lesson-reminders ul{padding:0;margin:0;list-style:none;display:grid;gap:8px}
 .lesson-reminders li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .lesson-reminders li button{text-align:left}
+
+@media print {
+  .exam-paper > .exam-print-two-columns {
+    columns: 2;
+    column-gap: 22pt;
+    column-rule: 1px solid #ddd;
+    padding-inline-start: 18pt;
+    list-style-position: inside;
+    overflow-wrap: anywhere;
+  }
+  .exam-print-two-columns > li > small { margin-inline-start: 4pt; }
+  .exam-print-two-columns > li pre { white-space: pre-wrap; }
+  .exam-print-two-columns .katex-display { font-size: .9em; }
+}
