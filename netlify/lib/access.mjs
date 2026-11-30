@@ -11,6 +11,10 @@ export function accessStatus(state,login,account,admin,now=Date.now()){
   const record=state.members[login]
   if(record?.blocked)return {active:false,plan:'blocked',expires:null}
   if(record?.plan)return {active:record.expires===null||record.expires>now,plan:record.plan,expires:record.expires}
+  if(account?.trialByDefault&&account.created){
+    const expires=account.created+30*day
+    return {active:expires>now,plan:'trial',expires}
+  }
   return {active:!account?.created,plan:account?.created?'pending':'legacy',expires:null}
 }
 
@@ -39,7 +43,7 @@ export async function manageAccess(blobs,action,login,account,admin,body){
       accounts:await Promise.all(listing.blobs.map(blob=>blob.key).sort().map(async key=>{
         const name=key.slice(7)
         const member=await blobs.get(key,{type:'json'})
-        return {name,...accessStatus(state,name,member,name===login)}
+        return {name,email:member?.email??null,...accessStatus(state,name,member,name===login)}
       })),
       codes:Object.values(state.codes).sort((a,b)=>b.created-a.created).map(({plan,created,label,usedBy,revoked})=>({plan,created,label,usedBy,revoked}))
     }
@@ -77,10 +81,10 @@ export async function manageAccess(blobs,action,login,account,admin,body){
       const current=state.members[login]
       if(current?.blocked)return failure('Esta conta está suspensa.',403)
       if(current?.plan==='free')return failure('Sua conta já tem gratuidade integral.',409)
-      if(entry.plan==='trial'&&(current?.trialUsed||(current?.plan&&current.expires>Date.now()))){
+      if(entry.plan==='trial'&&(account?.trialByDefault||current?.trialUsed||(current?.plan&&current.expires>Date.now()))){
         return failure('O teste é válido uma vez por conta e antes de um plano ativo.',409)
       }
-      const expires=entry.plan==='free'?null:Math.max(Date.now(),current?.expires??0)+plans[entry.plan]*day
+      const expires=entry.plan==='free'?null:Math.max(Date.now(),accessStatus(state,login,account,admin).expires??0)+plans[entry.plan]*day
       state.members[login]={plan:entry.plan,expires,trialUsed:entry.plan==='trial'||!!current?.trialUsed}
       entry.usedBy=login
       return {access:accessStatus(state,login,account,admin)}

@@ -54,7 +54,11 @@ export function createAccount({load,read,render,notify,esc}) {
     view.innerHTML='<section class="login-card"><span class="eyebrow">DOCENTE EM DIA</span><h1>'+ (register?'Crie sua conta':'Acesse seu espaço')+'</h1>'+
       '<p>Organize seu semestre, prepare aulas e monte avaliações em um só lugar.</p><form id="accountForm">'+
       '<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>'+
-      '<label>Senha<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"></label>'+
+      (register?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
+      '<label>Senha<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"></label>'+
+      (register?'<label>Repita a senha<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>'+
+        '<label>Código de acesso (opcional)<input name="code" maxlength="48" autocomplete="off"></label>'+
+        '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
       '<button class="btn primary" type="submit">'+(register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':'Criar uma conta')+'</button>'+
       '<p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'

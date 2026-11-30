@@ -42,24 +42,39 @@ async function throttle(blobs,ip) {
 
 async function authenticate(blobs,request,context,action) {
   if(!await throttle(blobs,context.ip??'unknown'))return reply({error:'Muitas tentativas. Aguarde alguns minutos.'},429)
-  const {username,password}=await readBody(request,8192)
+  const {username,password,email,confirmPassword,code}=await readBody(request,8192)
   const login=typeof username==='string'?username.trim().toLowerCase():''
-  if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)||typeof password!=='string'||password.length<12||password.length>128){
-    return reply({error:'Use um usuário de 3 a 40 caracteres e uma senha de 12 a 128 caracteres.'},400)
+  if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)||typeof password!=='string'||password.length<8||password.length>128){
+    return reply({error:'Use um usuário de 3 a 40 caracteres e uma senha de 8 a 128 caracteres.'},400)
   }
   const key='user/'+hash(login)
   if(action==='register'){
+    const address=typeof email==='string'?email.trim().toLowerCase():''
+    if(address.length>254||!/^\S+@[^\s@]+\.[^\s@]+$/.test(address)||address.split('@').length!==2){
+      return reply({error:'Informe um e-mail válido.'},400)
+    }
+    if(password!==confirmPassword)return reply({error:'As senhas devem ser iguais.'},400)
+    if(code!==undefined&&typeof code!=='string')return reply({error:'Código inválido.'},400)
+    const accessCode=code?.trim()
     const salt=randomBytes(16).toString('hex')
     const digest=(await scrypt(password,salt,64)).toString('hex')
-    const written=await blobs.setJSON(key,{salt,digest,created:process.env.DOCENTE_ADMIN_USERNAME?Date.now():null},{onlyIfNew:true})
+    const account={salt,digest,email:address,created:Date.now(),trialByDefault:!accessCode}
+    const written=await blobs.setJSON(key,account,{onlyIfNew:true})
     if(!written.modified)return reply({error:'Este nome de usuário está indisponível.'},409)
+    if(accessCode){
+      const result=await manageAccess(blobs,'redeem',login,account,false,{code:accessCode})
+      if(result.error){
+        await blobs.delete(key)
+        return reply(result,result.status)
+      }
+    }
   }else{
     const account=await blobs.get(key,{type:'json'})
     const digest=await scrypt(password,account?.salt??'unregistered-user',64)
     if(!account||!timingSafeEqual(Buffer.from(account.digest,'hex'),digest))return reply({error:'Usuário ou senha incorretos.'},401)
   }
   const member=await blobs.get(key,{type:'json'})
-  await blobs.setJSON('member/'+login,{created:member.created??null},{onlyIfNew:true})
+  await blobs.setJSON('member/'+login,{created:member.created??null,email:member.email??null,trialByDefault:!!member.trialByDefault},{onlyIfNew:true})
   const token=randomBytes(32).toString('hex')
   await blobs.setJSON('session/'+hash(token),{login,expires:Date.now()+lifetime*1000})
   return reply({user:login},200,{'Set-Cookie':cookie(token,lifetime)})

@@ -169,7 +169,7 @@ function administration(){
     '<p role="status">'+esc(adminMessage)+'</p></section>'+
     '<div class="grid"><section class="panel access-panel"><h2>Contas</h2>'+
     (adminState?.accounts.map(a=>'<article class="listcard"><h3>'+esc(a.name)+'</h3><p>'+
-      esc(accessLabels[a.plan])+(a.expires?' · '+accessDate(a.expires):'')+(a.active?'':' · Inativo')+'</p>'+
+      (a.email?esc(a.email)+' · ':'')+esc(accessLabels[a.plan])+(a.expires?' · '+accessDate(a.expires):'')+(a.active?'':' · Inativo')+'</p>'+
       (a.plan==='admin'?'':button(a.plan==='blocked'?'Reativar':'Suspender','blockMember','',a.name))+'</article>').join('')??'Carregando…')+
     '</section><section class="panel access-panel"><h2>Códigos</h2>'+
     (adminState?.codes.map(c=>'<article class="listcard"><h3>'+esc(accessLabels[c.plan])+' · '+esc(c.label)+'</h3><p>'+

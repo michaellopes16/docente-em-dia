@@ -59,7 +59,7 @@ A função `/.netlify/functions/account` registra usuários com nome de usuário
    npx netlify-cli dev --offline --dir dist --port 8888 --no-open
    ```
 
-5. Abra [http://localhost:8888](http://localhost:8888). Use **Criar uma conta** com dados fictícios e uma senha de pelo menos 12 caracteres. O ambiente local usa armazenamento de desenvolvimento.
+5. Abra [http://localhost:8888](http://localhost:8888). Use **Criar uma conta** com dados fictícios e uma senha de pelo menos 8 caracteres. O ambiente local usa armazenamento de desenvolvimento.
 6. Cadastre uma disciplina, adicione questões em **Provas → Banco de questões** e monte uma prova. Edite **Cabeçalho e instruções** para selecionar a logo e a posição do cartão. Use **Imprimir prova** e confira a leitura em **Corrigir com QR**.
 
 ## Como implementar e validar mudanças
@@ -94,4 +94,4 @@ A página de planos exibe mensal, anual e teste de 30 dias. A gratuidade integra
 
 Defina `DOCENTE_ADMIN_USERNAME` nas variáveis de ambiente da Netlify (escopo Functions) com o nome de uma conta já criada e controlada pelo administrador. Publique novamente. A página **Administração** aparece apenas com a sessão dessa conta. Nela é possível suspender ou reativar contas, gerar códigos de uso único e revogá-los antes do resgate. Copie o código completo ao gerar, pois depois a tela mostra apenas o sufixo. Os códigos são armazenados como hashes.
 
-Os resgates mensal e anual acrescentam 30 e 365 dias, respectivamente. O teste concede 30 dias uma vez por conta. A gratuidade administrativa não expira. Contas criadas antes da configuração da administração conservam o acesso existente. Após a configuração, novas contas ativam o acesso por código.
+Os resgates mensal e anual acrescentam 30 e 365 dias, respectivamente. O teste concede 30 dias uma vez por conta. A gratuidade administrativa não expira. Contas criadas antes da configuração da administração conservam o acesso existente. No cadastro, o professor informa usuário, e-mail e senha (mínimo de 8 caracteres), confirma a senha e pode inserir um código. Se deixar o código em branco, recebe automaticamente 30 dias de teste.
