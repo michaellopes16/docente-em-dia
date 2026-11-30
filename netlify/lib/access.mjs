@@ -1,0 +1,90 @@
+import { createHash, randomBytes } from 'node:crypto'
+
+const plans={monthly:30,annual:365,trial:30,free:null}
+const day=86400000
+const registry='access/v1'
+const digest=value=>createHash('sha256').update(value).digest('hex')
+const failure=(error,status)=>({error,status})
+
+export function accessStatus(state,login,account,admin,now=Date.now()){
+  if(admin)return {active:true,plan:'admin',expires:null}
+  const record=state.members[login]
+  if(record?.blocked)return {active:false,plan:'blocked',expires:null}
+  if(record?.plan)return {active:record.expires===null||record.expires>now,plan:record.plan,expires:record.expires}
+  return {active:!account?.created,plan:account?.created?'pending':'legacy',expires:null}
+}
+
+export async function accessRegistry(blobs){
+  const entry=await blobs.getWithMetadata(registry,{type:'json'})
+  return {state:entry?.data??{codes:{},members:{}},etag:entry?.etag}
+}
+
+async function mutate(blobs,operation){
+  for(let attempt=0;attempt<7;attempt++){
+    const {state,etag}=await accessRegistry(blobs)
+    const outcome=operation(state)
+    if(outcome.error)return outcome
+    const result=await blobs.setJSON(registry,state,etag?{onlyIfMatch:etag}:{onlyIfNew:true})
+    if(result.modified)return outcome
+  }
+  return failure('O registro mudou durante a operação. Tente novamente.',409)
+}
+
+export async function manageAccess(blobs,action,login,account,admin,body){
+  if(action!=='redeem'&&!admin)return failure('Área exclusiva da administração.',403)
+  if(action==='admin'){
+    const {state}=await accessRegistry(blobs)
+    const listing=await blobs.list({prefix:'member/'})
+    return {
+      accounts:await Promise.all(listing.blobs.map(blob=>blob.key).sort().map(async key=>{
+        const name=key.slice(7)
+        const member=await blobs.get(key,{type:'json'})
+        return {name,...accessStatus(state,name,member,name===login)}
+      })),
+      codes:Object.values(state.codes).sort((a,b)=>b.created-a.created).map(({plan,created,label,usedBy,revoked})=>({plan,created,label,usedBy,revoked}))
+    }
+  }
+  if(action==='issue'){
+    if(!Object.hasOwn(plans,body.plan))return failure('Tipo de código inválido.',400)
+    const code=randomBytes(16).toString('hex').toUpperCase()
+    return mutate(blobs,state=>{
+      state.codes[digest(code)]={plan:body.plan,created:Date.now(),label:code.slice(-12)}
+      return {code}
+    })
+  }
+  if(action==='revoke-code'){
+    return mutate(blobs,state=>{
+      const found=Object.values(state.codes).find(code=>code.label===body.label)
+      if(!found||found.usedBy)return failure('Este código não está disponível para revogação.',409)
+      found.revoked=true
+      return {ok:true}
+    })
+  }
+  if(action==='set-block'){
+    if(typeof body.name!=='string'||body.name===login||!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(body.name)||
+      typeof body.blocked!=='boolean'||!await blobs.get('member/'+body.name,{type:'json'}))return failure('Conta inválida para esta operação.',400)
+    return mutate(blobs,state=>{
+      state.members[body.name]={...state.members[body.name],blocked:body.blocked}
+      return {ok:true}
+    })
+  }
+  if(action==='redeem'){
+    const code=typeof body.code==='string'?body.code.replace(/[\s-]/g,'').toUpperCase():''
+    if(!/^[0-9A-F]{32}$/.test(code))return failure('Código inválido.',400)
+    return mutate(blobs,state=>{
+      const entry=state.codes[digest(code)]
+      if(!entry||entry.revoked||entry.usedBy)return failure('Código inválido, revogado ou já utilizado.',409)
+      const current=state.members[login]
+      if(current?.blocked)return failure('Esta conta está suspensa.',403)
+      if(current?.plan==='free')return failure('Sua conta já tem gratuidade integral.',409)
+      if(entry.plan==='trial'&&(current?.trialUsed||(current?.plan&&current.expires>Date.now()))){
+        return failure('O teste é válido uma vez por conta e antes de um plano ativo.',409)
+      }
+      const expires=entry.plan==='free'?null:Math.max(Date.now(),current?.expires??0)+plans[entry.plan]*day
+      state.members[login]={plan:entry.plan,expires,trialUsed:entry.plan==='trial'||!!current?.trialUsed}
+      entry.usedBy=login
+      return {access:accessStatus(state,login,account,admin)}
+    })
+  }
+  return failure('Operação indisponível.',405)
+}

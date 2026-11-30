@@ -87,3 +87,11 @@ O uso da câmera depende da permissão do navegador. A opção de enviar uma fot
 ### Variações da mesma prova
 
 Em **Provas**, use **Gerar variação** na prova original. Cada clique cria outra prova com as questões e alternativas embaralhadas e recalcula as letras corretas. Use o cartão-resposta e o gabarito da variação correspondente ao imprimir e corrigir. A variação tem seu próprio QR Code e continua vinculada às questões do banco.
+
+### Planos e administração de contas
+
+A página de planos exibe mensal, anual e teste de 30 dias. A gratuidade integral só aparece na administração. Essa versão usa códigos de acesso e não efetua cobranças.
+
+Defina `DOCENTE_ADMIN_USERNAME` nas variáveis de ambiente da Netlify (escopo Functions) com o nome de uma conta já criada e controlada pelo administrador. Publique novamente. A página **Administração** aparece apenas com a sessão dessa conta. Nela é possível suspender ou reativar contas, gerar códigos de uso único e revogá-los antes do resgate. Copie o código completo ao gerar, pois depois a tela mostra apenas o sufixo. Os códigos são armazenados como hashes.
+
+Os resgates mensal e anual acrescentam 30 e 365 dias, respectivamente. O teste concede 30 dias uma vez por conta. A gratuidade administrativa não expira. Contas criadas antes da configuração da administração conservam o acesso existente. Após a configuração, novas contas ativam o acesso por código.

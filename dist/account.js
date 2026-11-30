@@ -1,7 +1,7 @@
 const endpoint='/.netlify/functions/account'
 export function createAccount({load,read,render,notify,esc}) {
   const enabled=!location.hostname.endsWith('.chatgpt.site')
-  let user=null, status='checking', mode='login', revision=null
+  let user=null, access=null, admin=false, status='checking', mode='login', revision=null
   let pending=Promise.resolve(), conflict=false, failed=false
 
   async function api(method='GET',action='',body) {
@@ -9,7 +9,7 @@ export function createAccount({load,read,render,notify,esc}) {
       method,cache:'no-store',
       ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     })
-    if(response.status===401&&method==='GET')return {user:null}
+    if(response.status===401&&method==='GET'&&!action)return {user:null}
     const result=await response.json().catch(()=>({}))
     if(!response.ok)throw Object.assign(new Error(result.error||'Serviço indisponível. Tente novamente.'),{status:response.status})
     return result
@@ -17,16 +17,18 @@ export function createAccount({load,read,render,notify,esc}) {
   async function refresh(){
     const account=await api()
     user=account.user
+    access=account.access??null
+    admin=!!account.admin
     revision=account.revision??null
     conflict=false
     failed=false
     status=user?'ready':'signedOut'
     if(user)load(account.data)
     render()
-    if(user&&!account.data)save()
+    if(user&&access?.active&&!account.data)save()
   }
   function save(){
-    if(!enabled||!user||conflict)return
+    if(!enabled||!user||conflict||!access?.active)return
     const snapshot=structuredClone(read())
     const currentUser=user
     pending=pending.then(async()=>{
@@ -74,6 +76,15 @@ export function createAccount({load,read,render,notify,esc}) {
   return {
     enabled,gate,save,
     get user(){return user},
+    get access(){return access},
+    get admin(){return admin},
+    adminData:()=>api('GET','admin'),
+    adminAction:(action,body)=>api('POST',action,body),
+    async redeem(code){
+      await pending
+      await api('POST','redeem',{code})
+      await refresh()
+    },
     start(){if(enabled)refresh().catch(()=>{status='error';render()})},
     profile(){
       return user?'<span class="avatar">P</span><div>'+esc(user)+'<small>Professor</small></div>':''
@@ -81,7 +92,7 @@ export function createAccount({load,read,render,notify,esc}) {
     async logout(){
       await pending
       if(failed&&!confirm('Há alterações sem sincronizar. Sair mesmo assim?'))return
-      try {await api('POST','logout');user=null;load(null);status='signedOut';mode='login';render()}
+      try {await api('POST','logout');user=null;access=null;admin=false;load(null);status='signedOut';mode='login';render()}
       catch(error){notify(error.message)}
     }
   }

@@ -144,20 +144,87 @@ function notes() {
     s.students.map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+s.activities.map(a=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+esc(student.name+' · '+a.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(a.id)+'" value="'+esc(student.grades[a.id])+'"></td>').join('')+'<td class="average">'+(average(s.activities,student.grades)||'—').replace('.',',')+'</td><td>'+button('Editar','editStudent','',student.id)+'</td></tr>').join('')+'</tbody></table>'+
     (s.students.length?'':empty('Adicione estudantes para lançar notas.'))+'<p class="muted" style="margin-top:12px;font-size:12px">A média considera apenas as atividades com nota lançada.</p></section>'
 }
+const accessLabels={monthly:'Mensal',annual:'Anual',trial:'Teste de 30 dias',free:'Gratuidade integral',
+  legacy:'Acesso existente',admin:'Administrador',pending:'Aguardando código',blocked:'Suspenso'}
+const accessDate=value=>value?new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'}).format(value):''
 function plan() {
-  return heading('Conta','Plano e acesso','Consulte a proposta de assinatura.')+'<div class="grid"><article class="listcard"><span class="eyebrow">Plano Básico · proposta</span><h2>R$ 4,99 / mês</h2><p>Primeiro mês de teste gratuito. Cobrança indisponível nesta versão.</p></article><article class="listcard"><h2>Espaço de demonstração</h2><p>'+(account.enabled?'Seu espaço está vinculado à sua conta.':'Os dados são salvos neste navegador. Use registros fictícios para testar o sistema.')+'</p></article></div>'
+  const access=account.access
+  return heading('Conta','Planos e acesso','Ative o seu acesso com um código.')+
+    '<div class="grid"><article class="listcard"><h2>Mensal</h2><p>R$ 4,99 por mês · 30 dias de acesso.</p></article>'+
+    '<article class="listcard"><h2>Anual</h2><p>365 dias de acesso. Valor a confirmar.</p></article>'+
+    '<article class="listcard"><h2>Teste grátis</h2><p>30 dias de acesso, uma vez por conta.</p></article></div>'+
+    (account.enabled?'<section class="panel access-panel"><h2>Seu acesso</h2><p>'+esc(accessLabels[access?.plan]??'')+
+      (access?.expires?' · '+(access.active?'Até ':'Expirou em ')+accessDate(access.expires):'')+'</p>'+
+      (access?.plan==='blocked'?'<p>Procure a administração para reativar sua conta.</p>':
+        '<form id="redeemCode"><label>Código de acesso<input required name="code" autocomplete="off" maxlength="48"></label><button class="btn primary">Ativar código</button></form>')+
+      '</section>':'')
 }
-const route = () => Object.hasOwn(pages,location.hash.slice(1)) ? location.hash.slice(1) : 'agenda'
+let adminState=null, issuedCode='', adminMessage=''
+function administration(){
+  return heading('Conta','Central de administração','Gerencie contas e emita códigos individuais.',button('Atualizar','reloadAdmin'))+
+    '<section class="panel access-panel"><h2>Gerar código</h2><form id="issueCode">'+
+    select('Tipo de acesso','kind',['monthly','annual','trial','free'].map(k=>[k,accessLabels[k]]),'monthly')+
+    '<button class="btn primary">Gerar código</button></form>'+
+    (issuedCode?'<label>Código gerado<input readonly id="issuedCode" value="'+esc(issuedCode)+'"></label>'+button('Copiar','copyIssued')+'<p class="muted">Copie antes de sair. O código completo aparece uma única vez.</p>':'')+
+    '<p role="status">'+esc(adminMessage)+'</p></section>'+
+    '<div class="grid"><section class="panel access-panel"><h2>Contas</h2>'+
+    (adminState?.accounts.map(a=>'<article class="listcard"><h3>'+esc(a.name)+'</h3><p>'+
+      esc(accessLabels[a.plan])+(a.expires?' · '+accessDate(a.expires):'')+(a.active?'':' · Inativo')+'</p>'+
+      (a.plan==='admin'?'':button(a.plan==='blocked'?'Reativar':'Suspender','blockMember','',a.name))+'</article>').join('')??'Carregando…')+
+    '</section><section class="panel access-panel"><h2>Códigos</h2>'+
+    (adminState?.codes.map(c=>'<article class="listcard"><h3>'+esc(accessLabels[c.plan])+' · '+esc(c.label)+'</h3><p>'+
+      (c.usedBy?'Usado por '+esc(c.usedBy):c.revoked?'Revogado':'Disponível')+'</p>'+
+      (!c.usedBy&&!c.revoked?button('Revogar','revokeCode','',c.label):'')+'</article>').join('')??'Carregando…')+'</section></div>'
+}
+async function loadAdmin(){
+  try {adminState=await account.adminData()}
+  catch(error){adminMessage=error.message}
+  if(account.admin&&route()==='admin')render()
+}
+async function adminOperation(action,body){
+  try {
+    const result=await account.adminAction(action,body)
+    if(result.code)issuedCode=result.code
+    adminMessage=result.code?'Código gerado.':'Alteração concluída.'
+    await loadAdmin()
+  } catch(error){adminMessage=error.message;render()}
+}
+const route = () => {
+  const hash=location.hash.slice(1)
+  if(account.admin&&hash==='admin')return 'admin'
+  if(account.enabled&&account.user&&!account.access?.active)return 'plano'
+  return Object.hasOwn(pages,hash)?hash:'agenda'
+}
 function render() {
   $('.top-logout').hidden=!account.user
   if(account.gate($('#view'))){$('#nav').innerHTML=''; $('.profile').innerHTML=''; return}
   if(account.enabled) $('.profile').innerHTML=account.profile()
   const current=route()
-  $('#nav').innerHTML=Object.entries(pages).map(([key,[icon,label]])=>'<a href="#'+key+'" '+(key===current?'class="active" aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</a>').join('')
-  $('#crumb').textContent=pages[current][1]
+  const menu=account.admin?{...pages,admin:['⚙','Administração']}:
+    account.enabled&&!account.access?.active?{plano:pages.plano}:pages
+  $('#nav').innerHTML=Object.entries(menu).map(([key,[icon,label]])=>'<a href="#'+key+'" '+(key===current?'class="active" aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</a>').join('')
+  $('#crumb').textContent=menu[current][1]
   $('#today').textContent=fmt(now,{day:'numeric',month:'long',year:'numeric'})
-  $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan})[current]()
+  $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,admin:administration})[current]()
   if(current==='provas')examsFeature.afterRender(save,render)
+  if(current==='admin'&&!adminState&&!adminMessage)void loadAdmin()
+  if($('#redeemCode'))$('#redeemCode').onsubmit=async event=>{
+    event.preventDefault()
+    const form=event.currentTarget
+    const submit=form.querySelector('button')
+    submit.disabled=true
+    try {await account.redeem(new FormData(form).get('code'));notify('Código ativado.')}
+    catch(error){notify(error.message)}
+    finally{submit.disabled=false}
+  }
+  if($('#issueCode'))$('#issueCode').onsubmit=async event=>{
+    event.preventDefault()
+    const form=event.currentTarget
+    const submit=form.querySelector('button')
+    submit.disabled=true
+    try {await adminOperation('issue',{plan:new FormData(form).get('kind')})}
+    finally{submit.disabled=false}
+  }
 }
 const input = (label,name,value='',type='text',attrs='') => '<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>'
 const area = (label,name,value='') => '<label>'+label+'<textarea name="'+name+'">'+esc(value)+'</textarea></label>'
@@ -263,12 +330,17 @@ function filterBoard(key) {
 const account=createAccount({
   load:value=>{
     data=value??{subjects:[],lessons:[],advising:[],projects:[],sheets:{}}
-    selectedSubjects.clear();statusFilter='';sheetSubject='';examsFeature.reset()
+    selectedSubjects.clear();statusFilter='';sheetSubject='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
   },
   read:()=>data, render, notify, esc
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
-const actions={...examsFeature.actions(render,save),logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
+const actions={...examsFeature.actions(render,save),
+  reloadAdmin:loadAdmin,
+  blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),
+  revokeCode:label=>adminOperation('revoke-code',{label}),
+  copyIssued:async()=>{try{await navigator.clipboard.writeText(issuedCode);notify('Código copiado.')}catch{$('#issuedCode').select()}},
+  logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
   subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
   newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,newStudent:()=>editStudent(''),editStudent,csv:exportCsv}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})

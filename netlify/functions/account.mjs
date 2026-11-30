@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { getStore } from '@netlify/blobs'
+import {accessRegistry,accessStatus,manageAccess} from '../lib/access.mjs'
 
 const scrypt=promisify(derive)
 const lifetime=7*24*60*60
@@ -50,13 +51,15 @@ async function authenticate(blobs,request,context,action) {
   if(action==='register'){
     const salt=randomBytes(16).toString('hex')
     const digest=(await scrypt(password,salt,64)).toString('hex')
-    const written=await blobs.setJSON(key,{salt,digest},{onlyIfNew:true})
+    const written=await blobs.setJSON(key,{salt,digest,created:process.env.DOCENTE_ADMIN_USERNAME?Date.now():null},{onlyIfNew:true})
     if(!written.modified)return reply({error:'Este nome de usuário está indisponível.'},409)
   }else{
     const account=await blobs.get(key,{type:'json'})
     const digest=await scrypt(password,account?.salt??'unregistered-user',64)
     if(!account||!timingSafeEqual(Buffer.from(account.digest,'hex'),digest))return reply({error:'Usuário ou senha incorretos.'},401)
   }
+  const member=await blobs.get(key,{type:'json'})
+  await blobs.setJSON('member/'+login,{created:member.created??null},{onlyIfNew:true})
   const token=randomBytes(32).toString('hex')
   await blobs.setJSON('session/'+hash(token),{login,expires:Date.now()+lifetime*1000})
   return reply({user:login},200,{'Set-Cookie':cookie(token,lifetime)})
@@ -81,12 +84,22 @@ export default async function handler(request,context) {
       if(session)await blobs.delete(sessionKey)
       return reply({user:null},401,{'Set-Cookie':cookie('',0)})
     }
+    const account=await blobs.get('user/'+hash(session.login),{type:'json'})
+    if(!account)return reply({user:null},401)
+    const admin=!!process.env.DOCENTE_ADMIN_USERNAME&&session.login===process.env.DOCENTE_ADMIN_USERNAME.trim().toLowerCase()
+    if((request.method==='GET'&&action==='admin')||(request.method==='POST'&&['redeem','issue','revoke-code','set-block'].includes(action))){
+      const result=await manageAccess(blobs,action,session.login,account,admin,request.method==='POST'?await readBody(request,8192):{})
+      return reply(result,result.status??200)
+    }
+    const {state}=await accessRegistry(blobs)
+    const access=accessStatus(state,session.login,account,admin)
     const workspace='workspace/'+hash(session.login)
     if(request.method==='GET'){
-      const entry=await blobs.getWithMetadata(workspace,{type:'json'})
-      return reply({user:session.login,data:entry?.data??null,revision:entry?.etag??null})
+      const entry=access.active?await blobs.getWithMetadata(workspace,{type:'json'}):null
+      return reply({user:session.login,access,admin,data:entry?.data??null,revision:entry?.etag??null})
     }
     if(request.method==='PUT'){
+      if(!access.active)return reply({error:'Ative um código de acesso para gravar alterações.'},403)
       const {data,revision}=await readBody(request,3_500_000)
       if(!data||!Array.isArray(data.subjects)||!Array.isArray(data.lessons)||!(revision===null||typeof revision==='string')){
         return reply({error:'Dados do espaço inválidos.'},400)
