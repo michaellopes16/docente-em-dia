@@ -1,3 +1,4 @@
+import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
 import {localPrompt} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
@@ -36,6 +37,10 @@ const seed = () => ({
 })
 let data
 try { data=JSON.parse(localStorage.getItem('docente-em-dia-v1')) ?? seed() } catch { data=seed() }
+if(document.querySelector("meta[name=docente-validation]")&&!data.validationExamV1){
+  addValidationExam(data)
+  localStorage.setItem("docente-em-dia-v1",JSON.stringify(data))
+}
 const selectedSubjects = new Set()
 let statusFilter='', sheetSubject='', dragged='', toastTimer
 const save = () => {
