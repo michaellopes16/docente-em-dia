@@ -28,21 +28,24 @@ export function createAccount({load,read,render,notify,esc}) {
     if(user&&access?.active&&!account.data)save()
   }
   function save(){
-    if(!enabled||!user||conflict||!access?.active)return
+    if(!enabled||!user||conflict||!access?.active)return false
     const snapshot=structuredClone(read())
     const currentUser=user
     pending=pending.then(async()=>{
-      if(user!==currentUser||conflict)return
+      if(user!==currentUser||conflict)return false
       try {
         const result=await api('PUT','',{data:snapshot,revision})
         revision=result.revision
         failed=false
+        return true
       } catch(error){
         conflict=error.status===409
         failed=true
         notify(error.status===401?'Sua sessão expirou. As últimas alterações não foram sincronizadas.':error.message)
+        return false
       }
     })
+    return pending
   }
   function gate(view){
     if(!enabled||status==='ready')return false

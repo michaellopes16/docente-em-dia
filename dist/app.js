@@ -1,3 +1,4 @@
+import {profileImage,profilePage,bindProfile} from './profile.js'
 import {localPrompt} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
 import {createExams,formatLessonIdeas} from './exams.js'
@@ -16,7 +17,7 @@ const shift = (date,days) => {
 }
 const fmt = (date,options) => new Intl.DateTimeFormat('pt-BR',{timeZone:'UTC',...options}).format(new Date(date+'T12:00:00Z'))
 const statuses = {pending:'Pendente',ready:'Planejada',done:'Ministrada'}
-const pages = {agenda:['▦','Agenda'],disciplinas:['▤','Disciplinas'],orientacoes:['♙','Orientações'],projetos:['◇','Projetos'],notas:['▧','Notas'],provas:['▣','Provas'],plano:['◈','Plano e acesso']}
+const pages = {agenda:['▦','Agenda'],disciplinas:['▤','Disciplinas'],orientacoes:['♙','Orientações'],projetos:['◇','Projetos'],notas:['▧','Notas'],provas:['▣','Provas'],plano:['◈','Plano e acesso'],perfil:['♙','Meu perfil']}
 const seed = () => ({
   subjects:[{id:'java',name:'Programação Orientada a Objetos',group:'Informática · 2º ano'},{id:'web',name:'Desenvolvimento Web',group:'Informática · 3º ano'},{id:'db',name:'Banco de Dados',group:'Informática · 2º ano'}],
   lessons:[
@@ -38,8 +39,9 @@ try { data=JSON.parse(localStorage.getItem('docente-em-dia-v1')) ?? seed() } cat
 const selectedSubjects = new Set()
 let statusFilter='', sheetSubject='', dragged='', toastTimer
 const save = () => {
-  if(account.enabled)account.save()
-  else localStorage.setItem('docente-em-dia-v1',JSON.stringify(data))
+  if(account.enabled)return account.save()
+  localStorage.setItem('docente-em-dia-v1',JSON.stringify(data))
+  return true
 }
 const notify = message => {const toast=$('#toast');toast.textContent=message;toast.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.display='none',3300)}
 const subject = key => data.subjects.find(s=>s.id===key)
@@ -209,15 +211,41 @@ const route = () => {
 }
 function render() {
   $('.top-logout').hidden=!account.user
-  if(account.gate($('#view'))){$('#nav').innerHTML=''; $('.profile').innerHTML=''; return}
-  if(account.enabled) $('.profile').innerHTML=account.profile()
+  const institutionBadge=$('#institutionBadge')
+  if(account.gate($('#view'))){
+    $('#nav').innerHTML=''; $('.profile').innerHTML=''; institutionBadge.hidden=true
+    return
+  }
+  const profile=data.profile??{}
+  const displayName=profile.name||account.user||'Professor'
+  const photo=profileImage(profile.photo),logo=profileImage(profile.logo)
+  $('.profile').innerHTML='<a class="profile-link" href="#perfil">'+
+    (photo?'<img class="avatar profile-photo" src="'+photo+'" alt="">':'<span class="avatar">'+esc(displayName[0].toUpperCase())+'</span>')+
+    '<span>'+esc(displayName)+'<small>Meu perfil</small></span></a>'
+  institutionBadge.hidden=!logo&&!profile.institution
+  institutionBadge.innerHTML=(logo?'<img src="'+logo+'" alt="'+esc(profile.institution?'':'Logo da instituição')+'">':'')+
+    (profile.institution?'<span>'+esc(profile.institution)+'</span>':'')
   const current=route()
   const menu=account.admin?{...pages,admin:['⚙','Administração']}:
     account.enabled&&!account.access?.active?{plano:pages.plano}:pages
   $('#nav').innerHTML=Object.entries(menu).map(([key,[icon,label]])=>'<a href="#'+key+'" '+(key===current?'class="active" aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</a>').join('')
   $('#crumb').textContent=menu[current][1]
   $('#today').textContent=fmt(now,{day:'numeric',month:'long',year:'numeric'})
-  $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,admin:administration})[current]()
+  $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,perfil:()=>profilePage({profile,heading,input,esc}),admin:administration})[current]()
+  if(current==='perfil')bindProfile($('#profileForm'),profile,async next=>{
+    const previous=data.profile
+    const workspace=data
+    data.profile=next
+    if(await save()===false){
+      if(data===workspace&&data.profile===next)data.profile=previous
+      return false
+    }
+    if(data===workspace&&route()==='perfil'){
+      render()
+      notify('Perfil salvo.')
+    }
+    return true
+  })
   if(current==='plano')void loadCheckout($('#view'))
   if($('#paymentForm'))$('#paymentForm').onsubmit=async event=>{
     event.preventDefault()
