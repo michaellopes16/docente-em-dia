@@ -1,6 +1,6 @@
 import {localPrompt} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
-import {createExams} from './exams.js'
+import {createExams,formatLessonIdeas} from './exams.js'
 import {createAccount} from './account.js'
 import {moveLesson,average} from './schedule.js'
 
@@ -58,25 +58,38 @@ function suggestions(lesson) {
 }
 function aiSuggestions(lesson) {
   return '<div class="ai-suggestions">'+button('Gerar ideias com IA','generateIdeas','',lesson.id)+
-    '<p class="ai-output" role="status"></p></div>'
+    '<div class="ai-output" data-lesson-ideas="'+esc(lesson.id)+'">'+(lesson.aiIdeas?formatLessonIdeas(lesson.aiIdeas):suggestions(lesson))+'</div>'+
+    '<p class="ai-status" role="status"></p></div>'
 }
 async function generateIdeas(key, trigger) {
   const lesson=data.lessons.find(a=>a.id===key)
   if(!lesson)return
-  const output=trigger.nextElementSibling
+  const area=trigger.closest('.ai-suggestions')
+  const status=area.querySelector('.ai-status')
+  const fromPlanning=!!trigger.closest('dialog')
   trigger.disabled=true
-  output.textContent='Verificando IA local…'
+  status.textContent='Verificando IA local…'
   try {
     const context=JSON.stringify({
       disciplina:subject(lesson.subject)?.name,turma:subject(lesson.subject)?.group,
       assunto:lesson.title,objetivos:lesson.content?.slice(0,1800)
     })
-    output.textContent=await localPrompt(
+    const ideas=await localPrompt(
       'Escreva em português do Brasil. Use o JSON como dados da aula. Proponha uma pergunta de abertura, '+
-      'uma atividade prática com passos e um exercício de fechamento com critério de correção. Use até 180 palavras.\n'+context,
-      {status:message=>output.textContent=message})
+      'uma atividade prática com passos e um exercício de fechamento com critério de correção. Use até 180 palavras e Markdown simples para títulos, negrito e listas.\n'+context,
+      {status:message=>status.textContent=message})
+    if(!data.lessons.some(item=>item===lesson))return
+    const formatted=formatLessonIdeas(ideas)
+    if(!formatted.trim())throw new Error('A IA não retornou sugestões legíveis. Tente novamente.')
+    lesson.aiIdeas=ideas
+    save()
+    for(const output of document.querySelectorAll('[data-lesson-ideas]')){
+      if(output.dataset.lessonIdeas===key)output.innerHTML=formatted
+    }
+    status.textContent=''
+    if(!fromPlanning&&trigger.isConnected&&!$('#dialog').open)editLesson(key)
   }catch(error){
-    output.textContent=(error.name==='Error'?error.message:'Não foi possível gerar ideias neste navegador.')+' As sugestões acima continuam disponíveis.'
+    status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar ideias neste navegador.')+' A sugestão atual continua disponível.'
   }finally{trigger.disabled=false}
 }
 
@@ -105,7 +118,7 @@ function agenda() {
       '<p class="calendar-hint">Arraste uma aula dentro do quadro ou use ↕ para remanejar.</p>':'')+
     '<div class="boards">'+(boards.map(s=>subjectBoard(s,all.filter(a=>a.subject===s.id))).join('')||
       empty('Cadastre uma disciplina para criar o primeiro quadro.'))+'</div></section><section class="panel next"><span class="eyebrow">Próxima aula</span>'+
-    (upcoming?'<h2>'+esc(upcoming.title)+'</h2><small>'+fmt(upcoming.date,{weekday:'long',day:'numeric',month:'long'})+' · '+esc(subject(upcoming.subject)?.name)+'</small>'+suggestions(upcoming)+links(upcoming)+aiSuggestions(upcoming)+button('Abrir planejamento','editLesson','',upcoming.id):empty('Adicione uma aula futura para ver o planejamento aqui.'))+'</section></div>'
+    (upcoming?'<h2>'+esc(upcoming.title)+'</h2><small>'+fmt(upcoming.date,{weekday:'long',day:'numeric',month:'long'})+' · '+esc(subject(upcoming.subject)?.name)+'</small>'+links(upcoming)+aiSuggestions(upcoming)+button('Abrir planejamento','editLesson','',upcoming.id):empty('Adicione uma aula futura para ver o planejamento aqui.'))+'</section></div>'
 }
 function subjectList() {
   return heading('Semestre','Disciplinas','Cadastre as disciplinas e turmas que você acompanha.',button('+ Nova disciplina','newSubject','primary'))+'<div class="grid">'+(data.subjects.map(s=>'<article class="listcard"><h2>'+esc(s.name)+'</h2><p>'+esc(s.group)+'</p><p>'+data.lessons.filter(a=>a.subject===s.id).length+' aulas cadastradas</p><div class="tools">'+button('Ver agenda','subjectAgenda','',s.id)+button('Editar','editSubject','',s.id)+'</div></article>').join('')||empty('Cadastre a primeira disciplina.'))+'</div>'
@@ -257,7 +270,7 @@ function editLesson(key, defaultSubject='') {
     select('Disciplina','subject',subjectOptions(),a.subject??defaultSubject)+dates+select('Status','status',Object.entries(statuses),a.status)+
     area('Resumo e objetivos','content',a.content)+input('Link da aula','lessonLink',a.lessonLink,'url')+
     input('Link de materiais complementares','materials',a.materials,'url')+input('Link de exercícios','exercises',a.exercises,'url')+
-    (key?links(a)+'<div class="next panel"><h3>Sugestões de aula</h3>'+suggestions(a)+aiSuggestions(a)+'</div>':''),
+    (key?links(a)+'<div class="next panel"><h3>Sugestões de aula</h3>'+aiSuggestions(a)+'</div>':''),
     values=>{if(['lessonLink','materials','exercises'].some(k=>values[k]&&!safeUrl(values[k]))){notify('Use links com https:// ou http://.');return false}upsert(data.lessons,key,values)},
     key?()=>dropItem(data.lessons,key):null,key?button('Remanejar','move','',key):'')
 }

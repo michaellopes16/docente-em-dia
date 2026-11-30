@@ -1,3 +1,4 @@
+export {formatLessonIdeas} from './question-format.js'
 import {generateQuestion} from '../dist/ai.js'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
@@ -133,38 +134,47 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     else document.execCommand(action)
     previewQuestion(form)
   }
-  function aiQuestionEditor(){
-    editor('Gerar questão com IA',
-      '<p class="muted">A IA local cria um rascunho de múltipla escolha para você revisar.</p>'+
-      input('Assunto','aiTopic','','text','required maxlength="140"')+
-      select('Dificuldade','difficulty',[['básica','Básica'],['intermediária','Intermediária'],['avançada','Avançada']],'intermediária')+
-      '<p id="questionAIStatus" role="status"></p>',()=>false)
-    const form=document.querySelector('#editor')
-    const submit=form.querySelector('[type=submit]')
-    submit.textContent='Gerar questão'
-    form.onsubmit=async event=>{
-      event.preventDefault()
-      const values=new FormData(form)
-      const topic=String(values.get('aiTopic')??'').trim()
-      if(!topic)return
-      const status=form.querySelector('#questionAIStatus')
-      submit.disabled=true
-      status.textContent='Verificando IA local…'
-      try {
-        const result=await generateQuestion({assunto:topic,dificuldade:values.get('difficulty'),disciplina:subject(subjectId)?.name,turma:subject(subjectId)?.group},
-          {status:message=>status.textContent=message})
-        if(status.isConnected&&form.closest('dialog')?.open){
-          editQuestion('',{...result,topic,type:'choice',rich:false})
-          notify('Revise a questão e salve para adicioná-la ao banco.')
-        }
-      }catch(error){
-        status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar a questão neste navegador.')+' Você pode criar a questão manualmente.'
-      }finally{submit.disabled=false}
+  async function fillQuestionWithAI(_,trigger){
+    const form=trigger.closest('form')
+    const status=form.querySelector('#questionAIStatus')
+    const topic=form.elements.topic.value.trim()
+    if(!topic){
+      status.textContent='Digite o assunto para gerar a questão.'
+      form.elements.topic.focus()
+      return
     }
+    if(form.elements.questionType.value!=='choice'){
+      status.textContent='Selecione Múltipla escolha para gerar com IA.'
+      return
+    }
+    const current=()=>JSON.stringify([form.elements.topic.value,form.elements.questionType.value,form.elements.correct.value,editorValues(form)])
+    if(Object.values(editorValues(form)).some(Boolean)&&!window.confirm('Substituir o enunciado, as alternativas e a resposta correta pelo conteúdo gerado?'))return
+    const before=current()
+    trigger.disabled=true
+    status.textContent='Verificando IA local…'
+    try{
+      const result=await generateQuestion({assunto:topic,dificuldade:form.elements.difficulty.value,
+        disciplina:subject(subjectId)?.name,turma:subject(subjectId)?.group},{status:message=>status.textContent=message})
+      if(!status.isConnected||!form.closest('dialog')?.open)return
+      if(current()!==before){
+        status.textContent='Os campos mudaram durante a geração. Gere novamente para preencher a questão.'
+        return
+      }
+      for(const field of editables(form)){
+        const name=field.dataset.richField
+        field.innerHTML=editableQuestion(name==='prompt'?result.prompt:result.alternatives[Number(name.slice(3))]??'',false)
+      }
+      form.elements.correct.value=result.correct
+      selectQuestionFields(form)
+      previewQuestion(form)
+      status.textContent='Questão preenchida. Revise antes de salvar.'
+    }catch(error){
+      status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar a questão neste navegador.')+' Você pode preencher os campos manualmente.'
+    }finally{trigger.disabled=false}
   }
-  function editQuestion(id,generated){
+  function editQuestion(id){
     const q=banks().find(x=>x.id===id)
-    const initial=q??generated
+    const initial=q
     uploadedImage=initial?.image?.startsWith('data:')?q.image:''
     formatRange=null
     const fieldPicker='<label>Editar campo<select id="richField">'+options(textFields,'prompt')+'</select></label>'
@@ -174,6 +184,9 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<div class="question-workspace"><section class="question-compose">'+
       input('Assunto','topic',initial?.topic,'text','maxlength="80"')+
       select('Tipo de questão','questionType',Object.entries(questionTypes),initial?.type??'choice')+
+      '<div class="question-ai-controls" data-type-fields="choice">'+
+      select('Dificuldade para IA','difficulty',[['básica','Básica'],['intermediária','Intermediária'],['avançada','Avançada']],'intermediária')+
+      button('Gerar questão com IA','fillQuestionAI')+'<p id="questionAIStatus" role="status"></p></div>'+
       '<div class="question-field-picker">'+fieldPicker+
       '<div data-type-fields="choice">'+select('Resposta correta','correct',choices(),initial?.correct??'A')+'</div>'+
       '<div data-type-fields="boolean">'+select('Resposta correta','booleanCorrect',[['A','Verdadeiro'],['B','Falso']],initial?.correct==='B'?'B':'A')+'</div></div>'+
@@ -499,7 +512,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         render()
         notify('Variação criada com cartão-resposta e gabarito próprios.')
       },
-      questionAI:aiQuestionEditor,questionEdit:id=>editQuestion(id),examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
+      questionAI:()=>{editQuestion('');document.querySelector('#editor').elements.topic.focus()},fillQuestionAI:fillQuestionWithAI,questionEdit:id=>editQuestion(id),examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
       removeExam:()=>{if(confirm('Excluir esta prova?')){
         const exam=exams().findIndex(e=>e.id===draft.id)
         if(exam>=0)exams().splice(exam,1)

@@ -34,3 +34,6 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
 .response-lines>div{height:1.75em;border-bottom:1px solid #a2aaa4}.question-reference{white-space:pre-wrap}.matching-options{white-space:normal}.matching-options th,.matching-options td{white-space:normal;overflow-wrap:anywhere}.manual-options{padding-left:23px}.match-blanks{padding-top:6px}.question-compose [data-type-fields][hidden]{display:none}
 [data-checkout][aria-disabled=true]{opacity:.68;cursor:default}.login-card a{color:var(--green);text-decoration:underline}
 .brand-symbol{display:block;width:38px;height:38px;flex:none;border-radius:9px}.sidebar{background:#0c3924}
+.ai-suggestions .ai-output{white-space:normal;line-height:1.55}.ai-output :is(h1,h2,h3,h4,h5,h6){font-size:1rem;line-height:1.35;margin:0 0 .55rem}.ai-output p{margin:0 0 .65rem}.ai-output :is(ul,ol){padding-inline-start:1.4rem;margin:.25rem 0 .75rem}.ai-output li+li{margin-top:.35rem}.ai-output li>p{margin-bottom:.3rem}.ai-output pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+.ai-status:empty{display:none}.ai-status{margin:.4rem 0 0;font-size:.85rem}
+.question-ai-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px}.question-ai-controls #questionAIStatus{width:100%;font-size:.85rem}.question-ai-controls #questionAIStatus:empty{display:none}

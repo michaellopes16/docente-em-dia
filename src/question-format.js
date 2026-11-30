@@ -76,3 +76,11 @@ export async function compressQuestionImage(file,{transparent=false}={}){
     throw new Error('A imagem ficou grande demais. Tente uma imagem menor ou use um link HTTPS.')
   } finally {image.close()}
 }
+
+export function formatLessonIdeas(text){
+  const html=markdown.parse(text)
+  return DOMPurify.sanitize(html,{
+    ALLOWED_TAGS:['h1','h2','h3','h4','h5','h6','p','br','strong','em','b','i','s','ol','ul','li','blockquote','pre','code','hr'],
+    ALLOWED_ATTR:['start'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false
+  })
+}
