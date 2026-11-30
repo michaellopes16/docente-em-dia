@@ -2,7 +2,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import {formatQuestion,editableQuestion,cleanRich,validQuestionImage,compressQuestionImage} from './question-format.js'
 import {drawAnswerSheet,readAnswerSheet} from './answer-sheet.js'
-import {letters,encodeKey,decodeKey,scoreAnswer,syncExamQuestions,keepPreviousCard,generateVariant} from './exam-model.js'
+import {letters,encodeKey,decodeKey,scoreAnswer,syncExamQuestions,keepPreviousCard,generateVariant,questionTypes,objective,objectiveRows} from './exam-model.js'
 
 export function createExams({state,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify}) {
   let subjectId='', tab='bank', key=null, answers=[]
@@ -34,21 +34,52 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const list=tab==='bank'?banks().filter(q=>q.subject===s.id).map(q=>
       questionCard(q,button('Editar','questionEdit','',q.id))):
       exams().filter(e=>e.subject===s.id).map(e=>'<article class="listcard"><h3>'+esc(e.title)+'</h3><p>'+e.questions.length+' questões</p><div class="tools">'+
-      button('Imprimir prova','examPrint','',e.id)+button('Cartão-resposta','examSheet','',e.id)+button('Gabarito QR','examKey','',e.id)+button('Editar','examEdit','',e.id)+(e.variantOf?'':button('Gerar variação','examVariant','',e.id))+'</div></article>')
+      button('Imprimir prova','examPrint','',e.id)+(objectiveRows(e.questions).length?button('Cartão-resposta','examSheet','',e.id):'')+button('Gabarito','examKey','',e.id)+button('Editar','examEdit','',e.id)+(e.variantOf?'':button('Gerar variação','examVariant','',e.id))+'</div></article>')
     return title+tabs+'<div class="exam-controls">'+selector+create+'</div><div class="grid">'+
       (list.join('')||empty(tab==='bank'?'Adicione a primeira questão desta disciplina.':'Monte uma prova usando as questões desta disciplina.'))+'</div>'
   }
   function questionBody(q,showCorrect){
     const image=validQuestionImage(q.image??'')
     const format=text=>formatQuestion(text,q.rich)
-    return '<div class="question-text">'+format(q.prompt)+'</div>'+
-      (image?'<figure class="question-image"><img src="'+esc(image)+'" alt="'+esc(q.imageAlt||'Imagem da questão')+'" referrerpolicy="no-referrer"></figure>':'')+
-      '<ol class="question-options" type="A">'+q.alternatives.map((text,i)=>
-        '<li'+(showCorrect&&letters[i]===q.correct?' class="correct-option"':'')+'>'+format(text)+'</li>').join('')+'</ol>'
+    const content='<div class="question-text">'+format(q.prompt)+'</div>'+
+      (image?'<figure class="question-image"><img src="'+esc(image)+'" alt="'+esc(q.imageAlt||'Imagem da questão')+'" referrerpolicy="no-referrer"></figure>':'')
+    if(objective(q))return content+'<ol class="question-options" type="A">'+q.alternatives.map((text,i)=>
+      '<li'+(showCorrect&&letters[i]===q.correct?' class="correct-option"':'')+'>'+format(text)+'</li>').join('')+'</ol>'
+    if(q.type==='open')return content+(showCorrect?'<p class="question-reference">'+esc(q.reference||'Correção manual')+'</p>':
+      '<div class="response-lines" aria-label="Espaço para resposta">'+Array.from({length:q.lines??4},()=>'<div></div>').join('')+'</div>')
+    const items=q.type==='matching'?q.pairs.map(pair=>pair[1]):q.items
+    const displayed=items.length>1?[...items.slice(1),items[0]]:items
+    if(q.type==='ordering')return content+'<p>Numere os itens na ordem correta.</p><ol class="manual-options">'+
+      (showCorrect?items:displayed).map(text=>'<li>'+(showCorrect?'':'<span aria-hidden="true">____ </span>')+esc(text)+'</li>').join('')+'</ol>'
+    return content+'<p>Associe os itens da coluna esquerda aos da direita.</p>'+
+      '<table class="matching-options"><thead><tr><th>Coluna 1</th><th>Coluna 2</th></tr></thead><tbody>'+
+      q.pairs.map(([left,right],i)=>'<tr><td>'+(i+1)+'. '+esc(left)+'</td><td>'+
+        (showCorrect?esc(right):String.fromCharCode(65+i)+'. '+esc(displayed[i]))+'</td></tr>').join('')+'</tbody></table>'+
+      (showCorrect?'':'<p class="match-blanks">'+q.pairs.map((_,i)=>(i+1)+' → ____').join('   ')+'</p>')
+  }
+  const linesOf=text=>String(text??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+  function questionData(values,text){
+    const type=Object.hasOwn(questionTypes,values.questionType)?values.questionType:'choice'
+    const alternatives=type==='boolean'?['Verdadeiro','Falso']:Array.from(letters,(_,i)=>text['alt'+i])
+    const correct=type==='boolean'?values.booleanCorrect:values.correct
+    return {type,alternatives,correct,
+      reference:values.reference?.trim()??'',lines:Number(values.responseLines)||4,
+      pairs:linesOf(values.pairs).map(line=>line.split('|').map(value=>value.trim())),
+      items:linesOf(values.sequence)}
+  }
+  function selectQuestionFields(form){
+    const type=form.elements.questionType.value
+    const picker=form.querySelector('#richField')
+    picker.innerHTML=options(type==='choice'?textFields:textFields.slice(0,1),'prompt')
+    for(const field of editables(form))field.hidden=field.dataset.richField!=='prompt'
+    for(const block of form.querySelectorAll('[data-type-fields]')){
+      block.hidden=block.dataset.typeFields!==type
+    }
+    formatRange=null
   }
   function questionCard(q,actions,number){
     return '<article class="listcard question-card"'+(number!==undefined?' draggable="true" data-question="'+esc(q.id)+'" data-position="'+number+'"':'')+'>'+
-      '<span class="eyebrow">'+(number>0?'Questão '+number+' · ':'')+esc(q.topic||'Questão objetiva')+'</span>'+
+      '<span class="eyebrow">'+(number>0?'Questão '+number+' · ':'')+esc(questionTypes[q.type??'choice'])+(q.topic?' · '+esc(q.topic):'')+'</span>'+
       questionBody({...q,rich:q.rich??false},true)+'<div class="tools">'+actions+'</div></article>'
   }
   const formatTools=[
@@ -71,7 +102,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const text=editorValues(form)
     form.querySelector('#questionPreview').innerHTML=questionBody({
       rich:'html',prompt:text.prompt,image:values.image.trim()||uploadedImage,imageAlt:values.imageAlt,
-      correct:values.correct,alternatives:Array.from(letters,(_,i)=>text['alt'+i])
+      ...questionData(values,text)
     },true)
   }
   function formatSelection(action){
@@ -107,11 +138,18 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     formatRange=null
     const fieldPicker='<label>Editar campo<select id="richField">'+options(textFields,'prompt')+'</select></label>'
     const fields=textFields.map(([name,label],i)=>'<div class="rich-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="'+label+
-      '" data-rich-field="'+name+'"'+(i?' hidden':'')+'>'+editableQuestion(i?q?.alternatives[i-1]:q?.prompt,q?.rich)+'</div>').join('')
+      '" data-rich-field="'+name+'"'+(i?' hidden':'')+'>'+editableQuestion(i?q?.alternatives?.[i-1]:q?.prompt,q?.rich)+'</div>').join('')
     editor(q?'Editar questão':'Nova questão',
       '<div class="question-workspace"><section class="question-compose">'+
       input('Assunto','topic',q?.topic,'text','maxlength="80"')+
-      '<div class="question-field-picker">'+fieldPicker+select('Resposta correta','correct',choices(),q?.correct??'A')+'</div>'+
+      select('Tipo de questão','questionType',Object.entries(questionTypes),q?.type??'choice')+
+      '<div class="question-field-picker">'+fieldPicker+
+      '<div data-type-fields="choice">'+select('Resposta correta','correct',choices(),q?.correct??'A')+'</div>'+
+      '<div data-type-fields="boolean">'+select('Resposta correta','booleanCorrect',[['A','Verdadeiro'],['B','Falso']],q?.correct==='B'?'B':'A')+'</div></div>'+
+      '<div data-type-fields="open">'+area('Resposta esperada ou critérios de correção','reference',q?.reference)+
+        input('Linhas na impressão','responseLines',q?.lines??4,'number','min="1" max="15"')+'</div>'+
+      '<div data-type-fields="matching">'+area('Pares (um por linha, no formato termo | resposta)','pairs',q?.pairs?.map(pair=>pair.join(' | ')).join('\n'))+'</div>'+
+      '<div data-type-fields="ordering">'+area('Itens em ordem correta (um por linha)','sequence',q?.items?.join('\n'))+'</div>'+
       '<div class="rich-editor"><div class="format-tools" role="toolbar" aria-label="Formatação">'+
       formatTools.map(([label,cmd,icon])=>button('<span class="format-icon" aria-hidden="true">'+icon+'</span>'+label,'formatQuestion','',cmd)).join('')+'</div>'+fields+'</div>'+
       '<details class="question-media"><summary>Imagem da questão</summary>'+
@@ -122,18 +160,28 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '</details></section><section class="panel question-live"><h3>Prévia da questão</h3><div id="questionPreview"></div></section></div>',
       values=>{
         const {prompt,...text}=editorValues(document.querySelector('#editor'))
-        const alternatives=Array.from(letters,(_,i)=>text['alt'+i])
+        const details=questionData(values,text)
+        const {type,alternatives,correct,pairs,items,reference,lines}=details
         const last=alternatives.findLastIndex(Boolean)
-        if(!prompt||prompt.length>20000||alternatives.some(a=>a.length>8000)||!alternatives[0]||!alternatives[1]||
-          alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(values.correct)]){
-          notify('Preencha o enunciado, as alternativas em sequência e a resposta correta. Enunciados ou alternativas muito longos devem ser reduzidos.')
+        const invalidChoice=type==='choice'&&(!alternatives[0]||!alternatives[1]||alternatives.some(a=>a.length>8000)||
+          alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(correct)])
+        const validItems=items=>items.length>=2&&items.length<=10&&new Set(items).size===items.length&&items.every(item=>item&&item.length<=240)
+        if(!prompt||prompt.length>20000||invalidChoice||
+          (type==='open'&&(!Number.isInteger(lines)||lines<1||lines>15||reference.length>3000))||
+          (type==='matching'&&(!pairs.every(pair=>pair.length===2)||!validItems(pairs.map(pair=>pair[0]))||!validItems(pairs.map(pair=>pair[1]))))||
+          (type==='ordering'&&!validItems(items))){
+          notify('Confira o enunciado e as respostas. Associação e ordenação aceitam de 2 a 10 entradas distintas.')
           return false
         }
         const image=values.image.trim()||uploadedImage
         if(image&&!validQuestionImage(image)){notify('Informe um link de imagem HTTPS válido.');return false}
         const next={rich:'html',image,imageAlt:values.imageAlt.trim(),id:q?.id??crypto.randomUUID(),subject:q?.subject??subjectId,
-          topic:values.topic.trim(),prompt,alternatives:alternatives.slice(0,last+1),correct:values.correct}
-        if(q)Object.assign(q,next)
+          topic:values.topic.trim(),prompt,type}
+        if(objective(next))Object.assign(next,{alternatives:alternatives.slice(0,last+1),correct})
+        if(type==='open')Object.assign(next,{reference,lines})
+        if(type==='matching')next.pairs=pairs
+        if(type==='ordering')next.items=items
+        if(q)banks()[banks().indexOf(q)]=next
         else banks().push(next)
         refreshQuestions()
         syncPending=false
@@ -154,6 +202,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         previewQuestion(form)
       }
     }
+    selectQuestionFields(form)
     previewQuestion(form)
   }
   function editExam(id,render){
@@ -171,7 +220,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const query=draftSearch.trim().toLocaleLowerCase('pt-BR')
     return banks().filter(q=>q.subject===subjectId&&
       !draft.questions.some(item=>item.id===q.id)&&
-      (!query||[q.topic,q.prompt,...q.alternatives].join(' ').toLocaleLowerCase('pt-BR').includes(query)))
+      (!query||[q.topic,q.prompt,...(q.alternatives??[]),...(q.items??[]),...(q.pairs??[]).flat()].join(' ').toLocaleLowerCase('pt-BR').includes(query)))
       .map(q=>questionCard(q,button('+ Adicionar','addExamQuestion','',q.id),0)).join('')||empty('Nenhuma questão disponível. Crie uma questão ou ajuste a busca.')
   }
   function logoMarkup(source){
@@ -249,6 +298,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
   async function printExam(id,teacher){
     const exam=exams().find(x=>x.id===id)
     if(!exam)return
+    const rows=objectiveRows(exam.questions)
     const header=exam.header??{}
     const details='<div class="exam-header">'+logoMarkup(header.logo)+'<div>'+[header.institution,subject(exam.subject)?.name,header.teacher&&'Professor(a): '+header.teacher,
       header.group&&'Turma: '+header.group,header.date&&'Data: '+header.date.split('-').reverse().join('/'),header.text]
@@ -256,20 +306,21 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const print=document.createElement('article')
     print.className='exam-paper'
     print.innerHTML='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'+details+
-      (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Escaneie o QR Code na seção Provas para conferir as respostas.</p><ol class="printed-key">'+exam.questions.map(q=>'<li>'+esc(q.correct)+'</li>').join('')+'</ol>':
+      (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Confira as respostas objetivas e as referências para correção manual.</p><ol>'+
+        exam.questions.map(q=>'<li>'+(objective(q)?'<strong>'+esc(q.correct)+'</strong>':questionBody(q,true))+'</li>').join('')+'</ol>':
       '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol>'+
       exam.questions.map(q=>'<li>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
-    if(!teacher||teacher==='sheet'){
+    if(rows.length&&(!teacher||teacher==='sheet')){
       const card=document.createElement('section')
       card.className='exam-answer-card'
-      if(!teacher)card.innerHTML='<h2>Cartão-resposta</h2><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura.</p>'
+      if(!teacher)card.innerHTML='<h2>Cartão-resposta</h2><p>Preencha as bolhas apenas das questões objetivas, com caneta preta ou azul escura.</p>'
       const canvas=document.createElement('canvas')
-      canvas.setAttribute('aria-label','Cartão-resposta de '+exam.questions.length+' questões')
+      canvas.setAttribute('aria-label','Cartão-resposta de '+rows.length+' questões objetivas')
       drawAnswerSheet(canvas,exam)
       card.append(canvas)
       if(!teacher&&exam.sheetPlacement==='header')print.querySelector('.exam-instructions').after(card)
       else print.append(card)
-    } else if(teacher){
+    } else if(teacher===true&&rows.length){
       const image=new Image()
       image.alt='QR Code do gabarito'
       try {
@@ -299,10 +350,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const total=rows.filter(r=>r.right).length
     const review=answers.filter(a=>a==='?').length
     const blank=rows.length-answers.filter(Boolean).filter(a=>a!=='-').length
-    document.querySelector('#scoreSummary').textContent=answers.length?total+' de '+rows.length+' corretas · '+blank+' em branco'+
+    document.querySelector('#scoreSummary').textContent=answers.length?total+' de '+rows.length+' objetivas corretas · '+blank+' em branco'+
       (review?' · '+review+' para revisar (resultado provisório)':''):''
     document.querySelector('#scoreTable').innerHTML='<table><thead><tr><th>Questão</th><th>Correta</th><th>Marcada</th></tr></thead><tbody>'+
-      rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+r.correct+'</td><td>'+esc(r.marked)+(r.marked==='?'?' Revisar':r.marked?(r.right?' ✓':' ×'):'—')+'</td></tr>').join('')+'</tbody></table>'
+      rows.map((r,i)=>'<tr><td>'+(key.numbers?.[i]??i+1)+'</td><td>'+r.correct+'</td><td>'+esc(r.marked)+(r.marked==='?'?' Revisar':r.marked?(r.right?' ✓':' ×'):'—')+'</td></tr>').join('')+'</tbody></table>'
   }
   function stopCamera(){
     cameraRequest++
@@ -327,7 +378,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
   function accept(result,render){
     if(!result||result.error)return false
     stopCamera()
-    key=result.decoded??{title:result.exam.title,answers:result.exam.questions.map(q=>q.correct).join('')}
+    key=result.decoded??{title:result.exam.title,answers:result.rows.map(({q})=>q.correct).join(''),numbers:result.rows.map(row=>row.number)}
     answers=result.marks??[]
     render()
     return true
@@ -448,6 +499,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       resetScan:()=>{key=null;answers=[];render()},scanCamera:()=>startCamera(render)
     }),
     async change(target,render){
+      if(target.name==='questionType'&&target.form?.id==='editor'){
+        selectQuestionFields(target.form)
+        previewQuestion(target.form)
+        return
+      }
       if(target.id==='examLogoFile'){
         const file=target.files[0]
         if(!file||!draft)return

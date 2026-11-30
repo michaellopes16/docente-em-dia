@@ -1,12 +1,16 @@
 export const letters='ABCDE'
+export const questionTypes={choice:'Múltipla escolha',boolean:'Verdadeiro ou falso',open:'Aberta',matching:'Associação de pares',ordering:'Ordenação'}
+export const objective=q=>!q.type||q.type==='choice'||q.type==='boolean'
+export const objectiveRows=questions=>questions.flatMap((q,index)=>objective(q)?[{q,number:q.number??index+1}]:[])
 export function encodeKey(exam){
-  return 'DOCENTE1:'+JSON.stringify({t:exam.title,k:exam.questions.map(q=>q.correct).join('')})
+  const rows=objectiveRows(exam.questions)
+  return 'DOCENTE1:'+JSON.stringify({t:exam.title,k:rows.map(({q})=>q.correct).join(''),n:rows.map(r=>r.number)})
 }
 export function decodeKey(raw){
   if(typeof raw!=='string'||raw.length>1800||!raw.startsWith('DOCENTE1:'))return null
   try {
-    const {t,k}=JSON.parse(raw.slice(9))
-    if(typeof t==='string'&&t.length>0&&t.length<=100&&typeof k==='string'&&/^[A-E]{1,60}$/.test(k))return {title:t,answers:k}
+    const {t,k,n}=JSON.parse(raw.slice(9))
+    if(typeof t==='string'&&t.length>0&&t.length<=100&&typeof k==='string'&&/^[A-E]{1,60}$/.test(k))return {title:t,answers:k,numbers:Array.isArray(n)&&n.length===k.length&&n.every((i,j)=>Number.isInteger(i)&&i>=1&&i<=60&&(j===0||n[j-1]<i))?n:undefined}
   } catch {}
   return null
 }
@@ -18,7 +22,7 @@ export function syncExamQuestions(exam,bank){
   const current=exam.questions.map(q=>{
     const original=bank.get(q.id)
     if(!original)return q
-    return q.alternativeOrder?reorderAlternatives(original,q.alternativeOrder):original
+    return q.alternativeOrder&&objective(original)?reorderAlternatives(original,q.alternativeOrder):original
   })
   if(current.every((q,i)=>JSON.stringify(q)===JSON.stringify(exam.questions[i])))return false
   keepPreviousCard(exam,current)
@@ -27,13 +31,15 @@ export function syncExamQuestions(exam,bank){
 }
 
 export function keepPreviousCard(exam,next){
-  if(next.length===exam.questions.length&&next.every((q,i)=>{
-    const old=exam.questions[i]
-    return q.id===old.id&&q.correct===old.correct&&q.alternatives.length===old.alternatives.length
+  const previousRows=objectiveRows(exam.questions)
+  const nextRows=objectiveRows(next)
+  if(previousRows.length===nextRows.length&&nextRows.every(({q,number},i)=>{
+    const old=previousRows[i]
+    return number===old.number&&q.id===old.q.id&&q.correct===old.q.correct&&q.alternatives.length===old.q.alternatives.length
   }))return
-  (exam.previousCards??=[]).push({
+  if(previousRows.length)(exam.previousCards??=[]).push({
     sheetVersion:exam.sheetVersion,
-    questions:exam.questions.map(q=>({correct:q.correct,alternatives:Array(q.alternatives.length).fill('')}))
+    questions:previousRows.map(({q,number})=>({number,correct:q.correct,alternatives:Array(q.alternatives.length).fill('')}))
   })
   exam.sheetVersion=crypto.randomUUID()
 }
@@ -57,7 +63,7 @@ function reorderAlternatives(question,order){
 }
 
 const arrangement=questions=>JSON.stringify(questions.map(q=>[
-  q.id,q.alternativeOrder??q.alternatives.map((_,i)=>i)
+  q.id,q.alternativeOrder??(q.alternatives??[]).map((_,i)=>i)
 ]))
 
 export function generateVariant(original,related){
@@ -65,7 +71,7 @@ export function generateVariant(original,related){
   for(let attempt=0;attempt<80;attempt++){
     const questions=shuffledIndexes(original.questions.length).map(index=>{
       const q=original.questions[index]
-      return reorderAlternatives(q,shuffledIndexes(q.alternatives.length))
+      return objective(q)?reorderAlternatives(q,shuffledIndexes(q.alternatives.length)):q
     })
     if(used.has(arrangement(questions)))continue
     const {previousCards, ...copy}=structuredClone(original)

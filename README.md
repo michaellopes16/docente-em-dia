@@ -95,3 +95,7 @@ A página de planos exibe mensal, anual e teste de 30 dias. A gratuidade integra
 Defina `DOCENTE_ADMIN_USERNAME` nas variáveis de ambiente da Netlify (escopo Functions) com o nome de uma conta já criada e controlada pelo administrador. Publique novamente. A página **Administração** aparece apenas com a sessão dessa conta. Nela é possível suspender ou reativar contas, gerar códigos de uso único e revogá-los antes do resgate. Copie o código completo ao gerar, pois depois a tela mostra apenas o sufixo. Os códigos são armazenados como hashes.
 
 Os resgates mensal e anual acrescentam 30 e 365 dias, respectivamente. O teste concede 30 dias uma vez por conta. A gratuidade administrativa não expira. Contas criadas antes da configuração da administração conservam o acesso existente. No cadastro, o professor informa usuário, e-mail e senha (mínimo de 8 caracteres), confirma a senha e pode inserir um código. Se deixar o código em branco, recebe automaticamente 30 dias de teste.
+
+### Tipos de questão
+
+O banco aceita múltipla escolha, verdadeiro ou falso, questões abertas, associação de pares e ordenação. Para associação, digite um par por linha, com `|` entre os termos. Para ordenação, digite os itens na ordem esperada, um por linha. Na impressão, a prova apresenta a coluna direita ou a sequência fora da ordem correta. O gabarito mostra a referência para correção manual. O cartão-resposta inclui apenas as questões objetivas e conserva a numeração original da prova.

@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import {letters} from './exam-model.js'
+import {letters,objectiveRows} from './exam-model.js'
 
 const width=960, height=670
 const qr={x:28,y:226,size:215}
@@ -23,9 +23,9 @@ export function drawAnswerSheet(canvas,exam){
     }
   }
   c.font='16px sans-serif'; c.textAlign='center'; c.textBaseline='middle'
-  exam.questions.forEach((question,i)=>{
+  objectiveRows(exam.questions).forEach(({q:question,number},i)=>{
     const [x,y]=positions(i,0)
-    c.fillText(String(i+1),x-27,y)
+    c.fillText(String(number),x-27,y)
     question.alternatives.forEach((_,j)=>{
       const [cx,cy]=positions(i,j)
       c.beginPath();c.arc(cx,cy,9,0,2*Math.PI);c.stroke()
@@ -74,11 +74,12 @@ export function readAnswerSheet(image,code,exams){
   if(anchors.some(([x,y])=>(ink(x,y,4)??0)<.5)){
     return {error:'Enquadre todo o cartão, incluindo os quatro quadrados pretos. Mantenha a folha plana e a câmera de frente.'}
   }
-  const marks=exam.questions.map((q,i)=>{
+  const rows=objectiveRows(exam.questions)
+  const marks=rows.map(({q},i)=>{
     const ratios=q.alternatives.map((_,j)=>ink(...positions(i,j),6))
     const filled=ratios.map((level,j)=>level>=.65?letters[j]:'').filter(Boolean)
     if(ratios.some(level=>level===null||(level>=.24&&level<.65))||filled.length>1)return '?'
     return filled[0]??'-'
   })
-  return {exam,marks}
+  return {exam,marks,rows}
 }
