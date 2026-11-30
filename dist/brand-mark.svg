@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img"><title>Docente em Dia</title><rect x="3" y="3" width="122" height="122" rx="29" fill="#E6F3C8"/><g transform="translate(13 15) scale(0.84)">
+<path d="M18 80 L23 53 L59 10 Q64 4 71 9 L78 15 Q84 20 79 27 L44 69 L18 87 Z" fill="none" stroke="#0C3924" stroke-width="8" stroke-linejoin="round"/>
+<path d="M24 57 Q34 58 41 68 L22 80 Z" fill="#8DE000"/>
+<path d="M18 81 C11 103 25 108 39 96 L53 84 Q62 77 71 85 L84 97" fill="none" stroke="#0C3924" stroke-linecap="round" stroke-width="9"/>
+<path d="M84 97 L111 61" fill="none" stroke="#8DE000" stroke-linecap="round" stroke-width="10"/>
+</g></svg>
