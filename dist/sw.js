@@ -1,5 +1,5 @@
-const CACHE = 'docente-em-dia-13'
-const assets = ['./','./index.html','./app.html','./landing.js','./landing.css','./plans.js','./ai.js','./style.css','./app.js','./schedule.js','./exams.js','./account.js','./app.webmanifest','./icon.png','./icon-512.png']
+const CACHE = 'docente-em-dia-14'
+const assets = ['./','./index.html','./app.html','./landing.js','./landing.css','./hero-watermark.webp','./plans.js','./ai.js','./style.css','./app.js','./schedule.js','./exams.js','./account.js','./app.webmanifest','./icon.png','./icon-512.png']
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(assets))))
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('docente-em-dia-')&&key!==CACHE).map(key=>caches.delete(key))))))
 self.addEventListener('fetch', event => {
