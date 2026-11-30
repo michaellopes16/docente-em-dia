@@ -99,3 +99,11 @@ Os resgates mensal e anual acrescentam 30 e 365 dias, respectivamente. O teste c
 ### Tipos de questão
 
 O banco aceita múltipla escolha, verdadeiro ou falso, questões abertas, associação de pares e ordenação. Para associação, digite um par por linha, com `|` entre os termos. Para ordenação, digite os itens na ordem esperada, um por linha. Na impressão, a prova apresenta a coluna direita ou a sequência fora da ordem correta. O gabarito mostra a referência para correção manual. O cartão-resposta inclui apenas as questões objetivas e conserva a numeração original da prova.
+
+### Landing page, planos e IA
+
+A rota `/` apresenta o produto e os planos. O aplicativo está em `/app.html`. Use `/app.html?cadastro=1` para abrir diretamente o cadastro e `/app.html#plano` para abrir os planos na área logada. Links antigos com rota de aplicativo na raiz são redirecionados.
+
+Em **Administração → Links de pagamento**, salve uma URL HTTPS para cada plano. As duas páginas consultam o mesmo cadastro e encaminham ao checkout externo. O mensal custa R$ 4,90 e o anual custa R$ 49,90. A publicação do link não confirma pagamento nem libera acesso automaticamente. O administrador continua emitindo códigos de acesso.
+
+A IA integrada ao navegador gera ideias para aulas e rascunhos de múltipla escolha em **Provas → Banco de questões → Gerar questão com IA**. O professor revisa antes de salvar. O fluxo usa a Prompt API do Chrome com Gemini Nano em ambiente compatível e mantém o conteúdo da geração no dispositivo.

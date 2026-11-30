@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { getStore } from '@netlify/blobs'
-import {accessRegistry,accessStatus,manageAccess} from '../lib/access.mjs'
+import {accessRegistry,accessStatus,manageAccess,checkoutLinks} from '../lib/access.mjs'
 
 const scrypt=promisify(derive)
 const lifetime=7*24*60*60
@@ -87,6 +87,10 @@ export default async function handler(request,context) {
   try {
     const blobs=store()
     if(request.method==='POST'&&['register','login'].includes(action))return await authenticate(blobs,request,context,action)
+    if(request.method==='GET'&&action==='payments'){
+      const {state}=await accessRegistry(blobs)
+      return reply({payments:checkoutLinks(state)})
+    }
     const token=tokenFor(request)
     if(!token)return reply({user:null},401)
     const sessionKey='session/'+hash(token)
@@ -102,7 +106,7 @@ export default async function handler(request,context) {
     const account=await blobs.get('user/'+hash(session.login),{type:'json'})
     if(!account)return reply({user:null},401)
     const admin=!!process.env.DOCENTE_ADMIN_USERNAME&&session.login===process.env.DOCENTE_ADMIN_USERNAME.trim().toLowerCase()
-    if((request.method==='GET'&&action==='admin')||(request.method==='POST'&&['redeem','issue','revoke-code','set-block'].includes(action))){
+    if((request.method==='GET'&&action==='admin')||(request.method==='POST'&&['redeem','issue','revoke-code','set-block','save-payments'].includes(action))){
       const result=await manageAccess(blobs,action,session.login,account,admin,request.method==='POST'?await readBody(request,8192):{})
       return reply(result,result.status??200)
     }

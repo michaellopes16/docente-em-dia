@@ -1,7 +1,7 @@
 const endpoint='/.netlify/functions/account'
 export function createAccount({load,read,render,notify,esc}) {
   const enabled=!location.hostname.endsWith('.chatgpt.site')
-  let user=null, access=null, admin=false, status='checking', mode='login', revision=null
+  let user=null, access=null, admin=false, status='checking', mode=new URLSearchParams(location.search).has('cadastro')?'register':'login', revision=null
   let pending=Promise.resolve(), conflict=false, failed=false
 
   async function api(method='GET',action='',body) {
@@ -61,7 +61,7 @@ export function createAccount({load,read,render,notify,esc}) {
         '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
       '<button class="btn primary" type="submit">'+(register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':'Criar uma conta')+'</button>'+
-      '<p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'
+      '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'
     view.querySelector('#accountSwitch').onclick=()=>{mode=register?'login':'register';render()}
     view.querySelector('#accountForm').onsubmit=async event=>{
       event.preventDefault()

@@ -1,3 +1,4 @@
+import {generateQuestion} from '../dist/ai.js'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import {formatQuestion,editableQuestion,cleanRich,validQuestionImage,compressQuestionImage} from './question-format.js'
@@ -30,7 +31,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(!s)return title+tabs+empty('Cadastre uma disciplina para começar.')
     subjectId=s.id
     const selector='<label class="exam-subject">Disciplina<select id="examSubject">'+options(subjectOptions(),s.id)+'</select></label>'
-    const create=tab==='bank'?button('+ Nova questão','questionEdit','primary'):button('+ Nova prova','examEdit','primary')
+    const create=tab==='bank'?button('Gerar questão com IA','questionAI')+button('+ Nova questão','questionEdit','primary'):button('+ Nova prova','examEdit','primary')
     const list=tab==='bank'?banks().filter(q=>q.subject===s.id).map(q=>
       questionCard(q,button('Editar','questionEdit','',q.id))):
       exams().filter(e=>e.subject===s.id).map(e=>'<article class="listcard"><h3>'+esc(e.title)+'</h3><p>'+e.questions.length+' questões</p><div class="tools">'+
@@ -132,31 +133,61 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     else document.execCommand(action)
     previewQuestion(form)
   }
-  function editQuestion(id){
+  function aiQuestionEditor(){
+    editor('Gerar questão com IA',
+      '<p class="muted">A IA local cria um rascunho de múltipla escolha para você revisar.</p>'+
+      input('Assunto','aiTopic','','text','required maxlength="140"')+
+      select('Dificuldade','difficulty',[['básica','Básica'],['intermediária','Intermediária'],['avançada','Avançada']],'intermediária')+
+      '<p id="questionAIStatus" role="status"></p>',()=>false)
+    const form=document.querySelector('#editor')
+    const submit=form.querySelector('[type=submit]')
+    submit.textContent='Gerar questão'
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      const values=new FormData(form)
+      const topic=String(values.get('aiTopic')??'').trim()
+      if(!topic)return
+      const status=form.querySelector('#questionAIStatus')
+      submit.disabled=true
+      status.textContent='Verificando IA local…'
+      try {
+        const result=await generateQuestion({assunto:topic,dificuldade:values.get('difficulty'),disciplina:subject(subjectId)?.name,turma:subject(subjectId)?.group},
+          {status:message=>status.textContent=message})
+        if(status.isConnected&&form.closest('dialog')?.open){
+          editQuestion('',{...result,topic,type:'choice',rich:false})
+          notify('Revise a questão e salve para adicioná-la ao banco.')
+        }
+      }catch(error){
+        status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar a questão neste navegador.')+' Você pode criar a questão manualmente.'
+      }finally{submit.disabled=false}
+    }
+  }
+  function editQuestion(id,generated){
     const q=banks().find(x=>x.id===id)
-    uploadedImage=q?.image?.startsWith('data:')?q.image:''
+    const initial=q??generated
+    uploadedImage=initial?.image?.startsWith('data:')?q.image:''
     formatRange=null
     const fieldPicker='<label>Editar campo<select id="richField">'+options(textFields,'prompt')+'</select></label>'
     const fields=textFields.map(([name,label],i)=>'<div class="rich-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="'+label+
-      '" data-rich-field="'+name+'"'+(i?' hidden':'')+'>'+editableQuestion(i?q?.alternatives?.[i-1]:q?.prompt,q?.rich)+'</div>').join('')
+      '" data-rich-field="'+name+'"'+(i?' hidden':'')+'>'+editableQuestion(i?initial?.alternatives?.[i-1]:initial?.prompt,initial?.rich)+'</div>').join('')
     editor(q?'Editar questão':'Nova questão',
       '<div class="question-workspace"><section class="question-compose">'+
-      input('Assunto','topic',q?.topic,'text','maxlength="80"')+
-      select('Tipo de questão','questionType',Object.entries(questionTypes),q?.type??'choice')+
+      input('Assunto','topic',initial?.topic,'text','maxlength="80"')+
+      select('Tipo de questão','questionType',Object.entries(questionTypes),initial?.type??'choice')+
       '<div class="question-field-picker">'+fieldPicker+
-      '<div data-type-fields="choice">'+select('Resposta correta','correct',choices(),q?.correct??'A')+'</div>'+
-      '<div data-type-fields="boolean">'+select('Resposta correta','booleanCorrect',[['A','Verdadeiro'],['B','Falso']],q?.correct==='B'?'B':'A')+'</div></div>'+
-      '<div data-type-fields="open">'+area('Resposta esperada ou critérios de correção','reference',q?.reference)+
-        input('Linhas na impressão','responseLines',q?.lines??4,'number','min="1" max="15"')+'</div>'+
-      '<div data-type-fields="matching">'+area('Pares (um por linha, no formato termo | resposta)','pairs',q?.pairs?.map(pair=>pair.join(' | ')).join('\n'))+'</div>'+
-      '<div data-type-fields="ordering">'+area('Itens em ordem correta (um por linha)','sequence',q?.items?.join('\n'))+'</div>'+
+      '<div data-type-fields="choice">'+select('Resposta correta','correct',choices(),initial?.correct??'A')+'</div>'+
+      '<div data-type-fields="boolean">'+select('Resposta correta','booleanCorrect',[['A','Verdadeiro'],['B','Falso']],initial?.correct==='B'?'B':'A')+'</div></div>'+
+      '<div data-type-fields="open">'+area('Resposta esperada ou critérios de correção','reference',initial?.reference)+
+        input('Linhas na impressão','responseLines',initial?.lines??4,'number','min="1" max="15"')+'</div>'+
+      '<div data-type-fields="matching">'+area('Pares (um por linha, no formato termo | resposta)','pairs',initial?.pairs?.map(pair=>pair.join(' | ')).join('\n'))+'</div>'+
+      '<div data-type-fields="ordering">'+area('Itens em ordem correta (um por linha)','sequence',initial?.items?.join('\n'))+'</div>'+
       '<div class="rich-editor"><div class="format-tools" role="toolbar" aria-label="Formatação">'+
       formatTools.map(([label,cmd,icon])=>button('<span class="format-icon" aria-hidden="true">'+icon+'</span>'+label,'formatQuestion','',cmd)).join('')+'</div>'+fields+'</div>'+
       '<details class="question-media"><summary>Imagem da questão</summary>'+
-      input('Link HTTPS da imagem','image',q?.image?.startsWith('https:')?q.image:'','url','maxlength="2000"')+
+      input('Link HTTPS da imagem','image',initial?.image?.startsWith('https:')?q.image:'','url','maxlength="2000"')+
       '<label>Imagem do dispositivo<input id="questionImage" type="file" accept="image/*"></label>'+
       '<div class="tools">'+button('Remover imagem','removeQuestionImage')+'<small id="questionImageStatus" role="status"></small></div>'+
-      input('Descrição da imagem','imageAlt',q?.imageAlt,'text','maxlength="240"')+
+      input('Descrição da imagem','imageAlt',initial?.imageAlt,'text','maxlength="240"')+
       '</details></section><section class="panel question-live"><h3>Prévia da questão</h3><div id="questionPreview"></div></section></div>',
       values=>{
         const {prompt,...text}=editorValues(document.querySelector('#editor'))
@@ -468,7 +499,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         render()
         notify('Variação criada com cartão-resposta e gabarito próprios.')
       },
-      questionEdit:editQuestion,examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
+      questionAI:aiQuestionEditor,questionEdit:id=>editQuestion(id),examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
       removeExam:()=>{if(confirm('Excluir esta prova?')){
         const exam=exams().findIndex(e=>e.id===draft.id)
         if(exam>=0)exams().splice(exam,1)

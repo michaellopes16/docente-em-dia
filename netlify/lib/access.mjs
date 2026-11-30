@@ -34,12 +34,25 @@ async function mutate(blobs,operation){
   return failure('O registro mudou durante a operação. Tente novamente.',409)
 }
 
+function checkoutUrl(text){
+  if(typeof text!=='string'||text.length>2048)return null
+  if(!text.trim())return ''
+  try {
+    const url=new URL(text.trim())
+    return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password?url.href:null
+  } catch {return null}
+}
+export function checkoutLinks(state){
+  return {monthly:checkoutUrl(state.payments?.monthly)??'',annual:checkoutUrl(state.payments?.annual)??''}
+}
+
 export async function manageAccess(blobs,action,login,account,admin,body){
   if(action!=='redeem'&&!admin)return failure('Área exclusiva da administração.',403)
   if(action==='admin'){
     const {state}=await accessRegistry(blobs)
     const listing=await blobs.list({prefix:'member/'})
     return {
+      payments:checkoutLinks(state),
       accounts:await Promise.all(listing.blobs.map(blob=>blob.key).sort().map(async key=>{
         const name=key.slice(7)
         const member=await blobs.get(key,{type:'json'})
@@ -47,6 +60,14 @@ export async function manageAccess(blobs,action,login,account,admin,body){
       })),
       codes:Object.values(state.codes).sort((a,b)=>b.created-a.created).map(({plan,created,label,usedBy,revoked})=>({plan,created,label,usedBy,revoked}))
     }
+  }
+  if(action==='save-payments'){
+    const monthly=checkoutUrl(body.monthly), annual=checkoutUrl(body.annual)
+    if(monthly===null||annual===null)return failure('Use links HTTPS válidos, sem usuário ou senha na URL.',400)
+    return mutate(blobs,state=>{
+      state.payments={monthly,annual}
+      return {ok:true}
+    })
   }
   if(action==='issue'){
     if(!Object.hasOwn(plans,body.plan))return failure('Tipo de código inválido.',400)

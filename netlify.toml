@@ -7,7 +7,7 @@
   node_bundler = "esbuild"
 
 [[headers]]
-  for = "/"
+  for = "/*"
   [headers.values]
     Referrer-Policy = "same-origin"
     Permissions-Policy = "camera=(self)"
