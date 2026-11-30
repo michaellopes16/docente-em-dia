@@ -74,7 +74,7 @@ export function readAnswerSheet(image,code,exams){
   const version=code.data.startsWith('DOCENTE-SHEET2:')?2:1
   const current=exams.find(exam=>code.data.startsWith('DOCENTE-SHEET'+version+':'+exam.id+':'))
   const old=current?.previousCards?.find(card=>payload({...card,id:current.id},version)===code.data)
-  const exam=current&&(payload(current,version)===code.data?current:old&&{...current,...old})
+  const exam=current&&(payload(current,version)===code.data?current:old&&{...current,...old,manual:old.manual??[]})
   if(!exam)return {error:'Este cartão pertence a uma prova indisponível ou a uma versão anterior. Confira a prova antes de corrigir.'}
   const rows=objectiveRows(exam.questions)
   const {qr,anchors,positions}=version===1?legacy:layout(rows,QRCode.create(code.data,{errorCorrectionLevel:'M'}).modules.size)

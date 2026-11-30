@@ -4,7 +4,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import {formatQuestion,editableQuestion,cleanRich,validQuestionImage,compressQuestionImage} from './question-format.js'
 import {drawAnswerSheet,readAnswerSheet} from './answer-sheet.js'
-import {letters,encodeKey,decodeKey,scoreAnswer,syncExamQuestions,keepPreviousCard,generateVariant,questionTypes,objective,objectiveRows} from './exam-model.js'
+import {letters,encodeKey,decodeKey,gradeExam,pointsOf,validPoints,manualRows,sumPoints,syncExamQuestions,keepPreviousCard,generateVariant,questionTypes,objective,objectiveRows} from './exam-model.js'
 
 export function createExams({state,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify}) {
   let subjectId='', tab='bank', key=null, answers=[]
@@ -278,6 +278,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     container.hidden=!container.firstElementChild
     document.querySelector('#removeExamLogo').hidden=container.hidden
   }
+  const formatPoints=value=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(value)
+  const draftTotal=()=>sumPoints(draft.questions.map(pointsOf))
   function builderPage(){
     return heading('AVALIAÇÕES',draft.id?'Editar prova':'Montar prova','',button('Cancelar','closeBuilder')+
       (draft.id?button('Excluir prova','removeExam','danger'):'')+'<button form="examBuilder" class="btn primary">Salvar prova</button>')+
@@ -294,11 +296,12 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '</div></details></form><div class="builder-columns"><section class="panel builder-panel"><div class="sectionhead"><h2>Banco de questões</h2>'+
       button('+ Nova questão','questionEdit','')+'</div><label>Buscar questões<input id="draftSearch" type="search" value="'+esc(draftSearch)+'"></label>'+
       '<div id="builderBank" class="builder-cards">'+bankCards()+'</div></section>'+
-      '<section class="panel builder-panel" data-exam-drop><div class="sectionhead"><h2>Sua prova</h2><small>'+draft.questions.length+' / 60 questões</small></div>'+
+      '<section class="panel builder-panel" data-exam-drop><div class="sectionhead"><h2>Sua prova</h2><small>'+draft.questions.length+' / 60 questões · <span id="draftPoints">'+formatPoints(draftTotal())+'</span> pts</small></div>'+
       '<p class="muted">Arraste questões para cá ou use Adicionar. Reordene com as setas ou arrastando os cartões.</p>'+
       '<div class="builder-cards">'+(draft.questions.map((q,i)=>questionCard(q,
         (i>0?button('↑ Subir','raiseQuestion','',q.id):'')+(i<draft.questions.length-1?button('↓ Descer','lowerQuestion','',q.id):'')+
-        button('Remover','removeExamQuestion','',q.id),i+1)).join('')||empty('Arraste sua primeira questão para cá.'))+'</div></section></div>'
+        button('Remover','removeExamQuestion','',q.id)+
+        '<label class="question-points">Pontos da questão '+(i+1)+'<input form="examBuilder" type="number" required min="0" max="100" step="0.01" inputmode="decimal" data-question-points="'+esc(q.id)+'" value="'+pointsOf(q)+'"></label>',i+1)).join('')||empty('Arraste sua primeira questão para cá.'))+'</div></section></div>'
   }
   function changeDraft(render,operation,id,target){
     if(!draft)return
@@ -323,6 +326,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(active)Array.from(document.querySelectorAll('.builder-columns [data-action]')).find(el=>el.dataset.action===active&&el.dataset.id===id)?.focus()
   }
   function saveDraft(save,render){
+    if(draftTotal()<=0){notify('A prova deve valer mais de zero pontos.');return}
     if(draft.logoLoading){notify('Aguarde o carregamento da logo.');return}
     if(!draft.title.trim()||!draft.questions.length||draft.instructions.length>2000||draft.headerText.length>600){
       notify('Informe um título, adicione questões e limite as instruções a 2.000 caracteres e o cabeçalho a 600.')
@@ -353,7 +357,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Confira as respostas objetivas e as referências para correção manual.</p><ol>'+
         exam.questions.map(q=>'<li>'+(objective(q)?'<strong>'+esc(q.correct)+'</strong>':questionBody(q,true))+'</li>').join('')+'</ol>':
       '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol>'+
-      exam.questions.map(q=>'<li>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
+      exam.questions.map(q=>'<li><small>'+formatPoints(pointsOf(q))+' pts</small>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
     if(rows.length&&(!teacher||teacher==='sheet')){
       const card=document.createElement('section')
       card.className='exam-answer-card'
@@ -365,7 +369,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       card.append(canvas)
       if(!teacher&&exam.sheetPlacement==='header')print.querySelector('.exam-instructions').after(card)
       else print.append(card)
-    } else if(teacher===true&&rows.length){
+    } else if(teacher===true){
       const image=new Image()
       image.alt='QR Code do gabarito'
       try {
@@ -381,7 +385,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     window.addEventListener('afterprint',clean,{once:true})
     window.print()
   }
-  let captured=null
+  let captured=null, manualScores={}
   function scanner(){
     if(captured)return '<section class="panel scanner"><h2>Revise a captura</h2><p>Confira se o cartão está nítido e completo.</p><img class="scan-preview" id="capturedPhoto" alt="Foto capturada do cartão-resposta"><div class="tools">'+
       button('Usar foto','confirmCapture','primary')+button('Capturar novamente','retakeScan')+'</div></section>'
@@ -394,18 +398,26 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     return '<section class="panel scanner"><div class="sectionhead"><div><span class="eyebrow">Resultado da leitura</span><h2>'+esc(key.title)+'</h2></div>'+button('Ler outro QR','resetScan')+'</div>'+
       '<p>Confira as respostas detectadas. Use - para questão em branco e ? para marcação duvidosa. Você pode ajustar as letras antes de usar a pontuação.</p>'+
       '<label>Respostas do estudante<input id="markedAnswers" placeholder="Ex.: A B C D · use - para pular" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
-      '<p id="scoreSummary" role="status"></p><div id="scoreTable"></div></section>'
+      '<p id="scoreSummary" role="status"></p><div id="scoreTable"></div>'+
+      (key.manual?.length?'<h3>Correção manual</h3><p>Informe os pontos das questões manuais para concluir a nota.</p>'+
+        key.manual.map(row=>'<label>Questão '+row.number+' · até '+formatPoints(row.points)+' pts<input type="number" min="0" max="'+row.points+'" step="0.01" inputmode="decimal" data-manual-score="'+row.number+'" value="'+(manualScores[row.number]??'')+'"></label>').join(''):'')+
+      '</section>'
   }
   function renderScore(){
-    const rows=scoreAnswer(key.answers,answers)
-    const total=rows.filter(r=>r.right).length
-    const review=answers.filter(a=>a==='?').length
-    const blank=rows.length-answers.filter(Boolean).filter(a=>a!=='-').length
-    document.querySelector('#scoreSummary').textContent=answers.length?total+' de '+rows.length+' objetivas corretas · '+blank+' em branco'+
-      (review?' · '+review+' para revisar (resultado provisório)':''):''
-    document.querySelector('#scoreTable').innerHTML='<table><thead><tr><th>Questão</th><th>Correta</th><th>Marcada</th></tr></thead><tbody>'+
-      rows.map((r,i)=>'<tr><td>'+(key.numbers?.[i]??i+1)+'</td><td>'+r.correct+'</td><td>'+esc(r.marked)+(r.marked==='?'?' Revisar':r.marked?(r.right?' ✓':' ×'):'—')+'</td></tr>').join('')+'</tbody></table>'
+    const {rows,pending,manualPending,earned,maximum,complete}=gradeExam(key,answers,manualScores)
+    const total=rows.filter(row=>row.right).length
+    const missing=rows.length-answers.length
+    const blank=answers.filter(answer=>answer==='-').length
+    const notice=pending.length?' · Marcação não identificada na'+(pending.length>1?'s questões ':' questão ')+pending.join(', '):''
+    document.querySelector('#scoreSummary').textContent=(complete?'Nota final: ':'Nota provisória: ')+formatPoints(earned)+' / '+formatPoints(maximum)+' pts · '+
+      total+' de '+rows.length+' objetivas corretas · '+blank+' em branco'+notice+
+      (missing?' · '+missing+' sem resposta informada':'')+(manualPending.length?' · '+manualPending.length+' aguardando correção manual':'')
+    document.querySelector('#scoreTable').innerHTML='<table><thead><tr><th>Questão</th><th>Correta</th><th>Resposta lida</th><th>Pontos</th></tr></thead><tbody>'+
+      rows.map((row,i)=>'<tr'+(row.marked==='?'?' class="score-review"':'')+'><td>'+row.number+'</td><td>'+row.correct+'</td><td>'+
+        (row.marked==='?'?'⚠ Marcação não identificada':row.marked?esc(row.marked)+(row.right?' ✓':' ×'):answers[i]==='-'?'Em branco':'Não informada')+
+        '</td><td>'+(row.marked==='?'?'—':formatPoints(row.right?row.points:0))+' / '+formatPoints(row.points)+'</td></tr>').join('')+'</tbody></table>'
   }
+
   function stopCamera(){
     cameraRequest++
     cancelAnimationFrame(frame)
@@ -432,8 +444,9 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
   function accept(result,render){
     if(!result||result.error)return false
     stopCamera()
-    key=result.decoded??{title:result.exam.title,answers:result.rows.map(({q})=>q.correct).join(''),numbers:result.rows.map(row=>row.number)}
+    key=result.decoded??{title:result.exam.title,answers:result.rows.map(({q})=>q.correct).join(''),numbers:result.rows.map(row=>row.number),points:result.rows.map(({q})=>pointsOf(q)),manual:result.exam.manual??manualRows(result.exam.questions)}
     answers=result.marks??[]
+    manualScores={}
     render()
     return true
   }
@@ -661,6 +674,20 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       target.value=''
     },
     update(target){
+      if(target.dataset.questionPoints&&draft){
+        const question=draft.questions.find(q=>q.id===target.dataset.questionPoints)
+        if(question&&target.value!==''&&validPoints(target.valueAsNumber))question.points=target.valueAsNumber
+        document.querySelector('#draftPoints').textContent=formatPoints(draftTotal())
+        return
+      }
+      if(target.dataset.manualScore&&key){
+        const number=Number(target.dataset.manualScore)
+        const row=key.manual?.find(row=>row.number===number)
+        if(row&&target.value!==''&&target.validity.valid&&validPoints(target.valueAsNumber))manualScores[number]=target.valueAsNumber
+        else delete manualScores[number]
+        renderScore()
+        return
+      }
       if(target.matches('[data-rich-field]')){
         previewQuestion(target.closest('form'))
         return

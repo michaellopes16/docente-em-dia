@@ -16,8 +16,9 @@ export function addValidationExam(workspace){
   ;(workspace.questionBank??=[]).push(...questions)
   ;(workspace.exams??=[]).push({
     id:'demo-mvc-prova',subject,title:'Prova de validação · Java e MVC',
-    instructions:'Para testar a correção, marque B, A, C, D e A nas questões 1 a 5. A questão 6 é discursiva.',
+    instructions:'Para testar a correção, marque B, A, C, D e A nas questões 1 a 5. Elas valem 7 pontos no total. A questão 6 vale 3 pontos e é discursiva.',
     header:{institution:'Ambiente de demonstração'},sheetPlacement:'end',questions:structuredClone(questions)
   })
+  workspace.exams.at(-1).questions.forEach((question,i)=>{question.points=[1,1,2,2,1,3][i]})
   workspace.validationExamV1=true
 }
