@@ -44,7 +44,17 @@ const save = () => {
 const notify = message => {const toast=$('#toast');toast.textContent=message;toast.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.display='none',3300)}
 const subject = key => data.subjects.find(s=>s.id===key)
 const byDate = items => [...items].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))
-const button = (label,action,cls='',key='') => '<button type="button" class="btn '+cls+'" data-action="'+action+'" data-id="'+esc(key)+'">'+label+'</button>'
+const actionIcons={
+  questionAI:'✦',fillQuestionAI:'✦',generateIdeas:'✦',questionEdit:'✎',examEdit:'✎',editLesson:'✎',
+  examPrint:'▤',examKey:'✓',examSheet:'▦',scanCamera:'◎',resetScan:'↻',examVariant:'⇄',
+  newLesson:'＋',boardLesson:'＋',newSubject:'＋',newRecord:'＋',newActivity:'＋',newStudent:'＋',
+  subjectAgenda:'▦',addExamQuestion:'＋',removeExamQuestion:'−',removeExam:'−',closeBuilder:'×',
+  move:'↕',csv:'↓',reloadAdmin:'↻',copyIssued:'▣',removeQuestionImage:'−'
+}
+const actionIcon=action=>Object.hasOwn(actionIcons,action)?'<span class="action-icon" aria-hidden="true">'+actionIcons[action]+'</span>':''
+const button = (label,action,cls='',key='') => '<button type="button" class="btn '+cls+'" data-action="'+action+
+  '" data-id="'+esc(key)+'">'+actionIcon(action)+(actionIcons[action]==='＋'?label.replace(/^\+ /,''):label)+'</button>'
+
 const heading = (eyebrow,title,desc,buttons='') => '<div class="heading"><div><span class="eyebrow">'+eyebrow+'</span><h1>'+title+'</h1><p>'+desc+'</p></div><div class="tools">'+buttons+'</div></div>'
 const options = (items,value) => items.map(([k,v])=>'<option value="'+esc(k)+'"'+(k===value?' selected':'')+'>'+esc(v)+'</option>').join('')
 const subjectOptions = () => data.subjects.map(s=>[s.id,s.name])
@@ -68,6 +78,7 @@ async function generateIdeas(key, trigger) {
   const status=area.querySelector('.ai-status')
   const fromPlanning=!!trigger.closest('dialog')
   trigger.disabled=true
+  area.setAttribute('aria-busy','true')
   status.textContent='Verificando IA local…'
   try {
     const context=JSON.stringify({
@@ -90,7 +101,7 @@ async function generateIdeas(key, trigger) {
     if(!fromPlanning&&trigger.isConnected&&!$('#dialog').open)editLesson(key)
   }catch(error){
     status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar ideias neste navegador.')+' A sugestão atual continua disponível.'
-  }finally{trigger.disabled=false}
+  }finally{trigger.disabled=false;area.removeAttribute('aria-busy')}
 }
 
 function lessonRow(a) {
@@ -239,11 +250,21 @@ function render() {
 const input = (label,name,value='',type='text',attrs='') => '<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>'
 const area = (label,name,value='') => '<label>'+label+'<textarea name="'+name+'">'+esc(value)+'</textarea></label>'
 const select = (label,name,items,value) => '<label>'+label+'<select name="'+name+'" required>'+options(items,value)+'</select></label>'
+let editorTrigger
+$('#dialog').addEventListener('close',()=>{
+  const prior=editorTrigger
+  editorTrigger=null
+  if(!prior)return
+  const current=prior.isConnected?prior:Array.from(document.querySelectorAll('[data-action]')).find(node=>
+    node.dataset.action===prior.dataset.action&&node.dataset.id===prior.dataset.id)
+  ;(current??$('#main-content')).focus()
+})
 function editor(title,fields,onSave,onDelete,extra='',layout='') {
+  if(!$('#dialog').open)editorTrigger=document.activeElement
   $('#dialog').className=layout
   $('#dialogtitle').textContent=title
   $('#fields').innerHTML=fields
-  $('#actions').innerHTML=(onDelete?'<button type="button" id="remove" class="btn danger">Excluir</button>':'')+extra+'<button class="btn primary" type="submit">Salvar</button>'
+  $('#actions').innerHTML=(onDelete?'<button type="button" id="remove" class="btn danger" aria-label="Excluir registro"><span class="action-icon" aria-hidden="true">−</span>Excluir</button>':'')+extra+'<button class="btn primary" type="submit"><span class="action-icon" aria-hidden="true">✓</span>Salvar</button>'
   $('#editor').onsubmit=event=>{
     event.preventDefault()
     const result=onSave(Object.fromEntries(new FormData(event.currentTarget)))
@@ -354,6 +375,7 @@ const actions={...examsFeature.actions(render,save),
   subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
   newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,newStudent:()=>editStudent(''),editStudent,csv:exportCsv}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})
+$('.skip-link').addEventListener('click',event=>{event.preventDefault();$('#main-content').focus()})
 $('#close').onclick=()=>$('#dialog').close()
 document.addEventListener('change',e=>{
   const target=e.target

@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId 'br.com.docenteemdia.app'
-        minSdk 23
+        minSdk 24
         targetSdk 36
         versionCode providers.gradleProperty('playVersionCode').getOrElse('1').toInteger()
         versionName providers.gradleProperty('playVersionName').getOrElse('1.0.0')
