@@ -111,3 +111,9 @@ A IA integrada ao navegador gera ideias para aulas e rascunhos de múltipla esco
 ## Android e Google Play
 
 O projeto Android está em `android/`. Consulte o [guia de publicação](android/play-store/PUBLICACAO.md) e a [ficha em português](android/play-store/FICHA-PT-BR.md). O workflow Android gera o AAB e reúne os arquivos da loja a cada atualização da branch principal ou tag de versão.
+
+### Validação na Vercel
+
+Importe este repositório como projeto de validação na Vercel. O `vercel.json` prepara uma cópia independente da interface em `.vercel-preview/`, bloqueia indexação e permite câmera na mesma origem. O aplicativo usa dados de demonstração e armazena as alterações no navegador. Esse ambiente é adequado para montar, imprimir e testar cartões com dados fictícios, sem compartilhar contas, dados de estudantes ou checkouts da Netlify.
+
+A Netlify continua sendo o ambiente final com autenticação e persistência. Gere cartões novos para testar o layout compacto. Os cartões anteriores continuam disponíveis no ambiente onde a prova correspondente estiver cadastrada.

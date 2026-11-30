@@ -1,6 +1,6 @@
 const endpoint='/.netlify/functions/account'
 export function createAccount({load,read,render,notify,esc}) {
-  const enabled=!location.hostname.endsWith('.chatgpt.site')
+  const enabled=!document.querySelector('meta[name=docente-validation]')&&!location.hostname.endsWith('.chatgpt.site')
   let user=null, access=null, admin=false, status='checking', mode=new URLSearchParams(location.search).has('cadastro')?'register':'login', revision=null
   let pending=Promise.resolve(), conflict=false, failed=false
 

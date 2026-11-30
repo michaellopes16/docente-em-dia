@@ -361,6 +361,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       const canvas=document.createElement('canvas')
       canvas.setAttribute('aria-label','Cartão-resposta de '+rows.length+' questões objetivas')
       drawAnswerSheet(canvas,exam)
+      canvas.style.width=Math.round(Math.max(480,canvas.width)/960*100)+"%"
       card.append(canvas)
       if(!teacher&&exam.sheetPlacement==='header')print.querySelector('.exam-instructions').after(card)
       else print.append(card)
@@ -380,10 +381,16 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     window.addEventListener('afterprint',clean,{once:true})
     window.print()
   }
+  let captured=null
   function scanner(){
+    if(captured)return '<section class="panel scanner"><h2>Revise a captura</h2><p>Confira se o cartão está nítido e completo.</p><img class="scan-preview" id="capturedPhoto" alt="Foto capturada do cartão-resposta"><div class="tools">'+
+      button('Usar foto','confirmCapture','primary')+button('Capturar novamente','retakeScan')+'</div></section>'
     if(!key)return '<section class="panel scanner"><h2>Corrigir cartão-resposta</h2><p>Use a câmera ou envie uma foto do cartão inteiro, com os quatro quadrados visíveis. Você também pode ler o QR do gabarito do professor para corrigir manualmente.</p><div class="tools">'+
       button('Abrir câmera','scanCamera','primary')+'<label class="btn file-button">Enviar foto<input id="scanFile" type="file" accept="image/*"></label></div>'+
-      '<video id="examVideo" playsinline muted hidden></video><p id="scanStatus" role="status"></p></section>'
+      '<div id="scanCameraView" class="scan-camera-view" hidden><video id="examVideo" playsinline muted></video>'+
+      '<svg id="scanOverlay" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="8,13 92,13 92,87 8,87"/></svg></div>'+
+      '<div id="scanCaptureControls" class="tools" hidden><button type="button" id="scanCapture" class="btn primary" data-action="captureScan" disabled>Capturar foto</button></div>'+
+      '<p id="scanStatus" role="status"></p></section>'
     return '<section class="panel scanner"><div class="sectionhead"><div><span class="eyebrow">Resultado da leitura</span><h2>'+esc(key.title)+'</h2></div>'+button('Ler outro QR','resetScan')+'</div>'+
       '<p>Confira as respostas detectadas. Use - para questão em branco e ? para marcação duvidosa. Você pode ajustar as letras antes de usar a pontuação.</p>'+
       '<label>Respostas do estudante<input id="markedAnswers" placeholder="Ex.: A B C D · use - para pular" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
@@ -405,9 +412,9 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     camera?.getTracks().forEach(track=>track.stop())
     camera=null
   }
-  function readImage(image){
+  function readImage(image,limit=1800){
     const canvas=document.createElement('canvas')
-    const scale=Math.min(1,1800/Math.max(image.videoWidth??image.width,image.videoHeight??image.height))
+    const scale=Math.min(1,limit/Math.max(image.videoWidth??image.width,image.videoHeight??image.height))
     canvas.width=Math.max(1,(image.videoWidth??image.width)*scale)
     canvas.height=Math.max(1,(image.videoHeight??image.height)*scale)
     const context=canvas.getContext('2d',{willReadFrequently:true})
@@ -415,9 +422,12 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const pixels=context.getImageData(0,0,canvas.width,canvas.height)
     const code=jsQR(pixels.data,canvas.width,canvas.height,{inversionAttempts:'dontInvert'})
     if(!code)return null
-    if(code.data.startsWith('DOCENTE-SHEET1:'))return readAnswerSheet(pixels,code,exams())
+    if(/^DOCENTE-SHEET[12]:/.test(code.data)){
+      const result=readAnswerSheet(pixels,code,exams())
+      return {...result,canvas,width:canvas.width,height:canvas.height}
+    }
     const decoded=decodeKey(code.data)
-    return decoded?{decoded}:null
+    return decoded?{decoded,canvas,width:canvas.width,height:canvas.height}:null
   }
   function accept(result,render){
     if(!result||result.error)return false
@@ -427,29 +437,61 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     render()
     return true
   }
-  async function startCamera(render){
-    const video=document.querySelector('#examVideo')
+  const ready=result=>result&&!result.error
+  function cameraFeedback(result){
+    const view=document.querySelector('#scanCameraView')
+    const capture=document.querySelector('#scanCapture')
     const status=document.querySelector('#scanStatus')
-    if(camera){stopCamera();video.hidden=true;status.textContent='Câmera fechada.';return}
+    const polygon=document.querySelector('#scanOverlay polygon')
+    const ok=!!ready(result)
+    capture.disabled=!ok
+    view.classList.toggle('scan-ready',ok)
+    polygon.setAttribute('points',ok&&result.corners?result.corners.map(([x,y])=>
+      (100*x/result.width).toFixed(2)+','+(100*y/result.height).toFixed(2)).join(' '):'8,13 92,13 92,87 8,87')
+    const message=ok?'Enquadramento reconhecido. Toque em Capturar foto.':
+      result?.error??'Mostre o QR e os quatro marcadores. Mantenha a câmera de frente.'
+    if(status.textContent!==message)status.textContent=message
+  }
+  function captureScan(render){
+    const video=document.querySelector('#examVideo')
+    if(!camera||video.readyState<2)return
+    const result=readImage(video)
+    if(!ready(result)){cameraFeedback(result);return}
+    captured={result,photo:result.canvas.toDataURL('image/jpeg',.82)}
+    stopCamera()
+    render()
+  }
+  async function startCamera(){
+    const video=document.querySelector('#examVideo')
+    const view=document.querySelector('#scanCameraView')
+    const controls=document.querySelector('#scanCaptureControls')
+    const status=document.querySelector('#scanStatus')
+    if(camera){
+      stopCamera()
+      video.srcObject=null
+      view.hidden=true
+      controls.hidden=true
+      status.textContent='Câmera fechada.'
+      return
+    }
     const request=++cameraRequest
     try {
       status.textContent='Solicitando acesso à câmera…'
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}},audio:false})
       if(request!==cameraRequest||!video.isConnected){stream.getTracks().forEach(t=>t.stop());return}
       camera=stream
       video.srcObject=stream
       await video.play()
       if(request!==cameraRequest)return
-      video.hidden=false
-      status.textContent='Aponte a câmera para o QR Code. Toque em Abrir câmera novamente para parar.'
+      view.hidden=false
+      controls.hidden=false
+      cameraFeedback(null)
       let last=0
       const scan=time=>{
         if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)stopCamera();return}
-        if(video.readyState>=2&&time-last>200){
+        if(video.readyState>=2&&time-last>250){
           last=time
-          const result=readImage(video)
-          if(accept(result,render))return
-          if(result?.error)status.textContent=result.error
+          cameraFeedback(readImage(video,1000))
         }
         frame=requestAnimationFrame(scan)
       }
@@ -457,12 +499,15 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     } catch {
       if(request!==cameraRequest)return
       stopCamera()
-      status.textContent='Câmera indisponível. Envie uma foto do QR Code.'
+      view.hidden=true
+      controls.hidden=true
+      status.textContent='Câmera indisponível. Você pode enviar uma foto do cartão.'
     }
   }
   return {
     renderPage,
     afterRender(save,render){
+      if(tab==='scan'&&captured&&document.querySelector('#capturedPhoto'))document.querySelector('#capturedPhoto').src=captured.photo
       if(syncPending){syncPending=false;save()}
       if(tab==='scan'&&key&&document.querySelector('#scoreTable'))renderScore()
       const form=document.querySelector('#examBuilder')
@@ -495,9 +540,9 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       }
     },
     stopCamera,
-    reset(){stopCamera();subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
+    reset(){stopCamera();captured=null;subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
     actions:(render,persist)=>({
-      examTab:id=>{stopCamera();tab=id;render()},
+      examTab:id=>{stopCamera();captured=null;tab=id;render()},
       examVariant:id=>{
         const original=exams().find(e=>e.id===id)
         if(!original)return
@@ -540,7 +585,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         form.querySelector('#questionImageStatus').textContent=''
         previewQuestion(form)
       },examPrint:id=>printExam(id,false),examKey:id=>printExam(id,true),examSheet:id=>printExam(id,'sheet'),
-      resetScan:()=>{key=null;answers=[];render()},scanCamera:()=>startCamera(render)
+      resetScan:()=>{key=null;answers=[];render()},scanCamera:startCamera,
+      captureScan:()=>captureScan(render),
+      confirmCapture:()=>{if(!captured)return;const {result}=captured;captured=null;accept(result,render)},
+      retakeScan:()=>{captured=null;render();void startCamera()}
     }),
     async change(target,render){
       if(target.name==='questionType'&&target.form?.id==='editor'){
@@ -601,7 +649,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       if(target.id!=='scanFile'||!target.files[0])return
       stopCamera()
       const status=document.querySelector('#scanStatus')
-      document.querySelector('#examVideo').hidden=true
+      document.querySelector('#scanCameraView').hidden=true
+      document.querySelector('#scanCaptureControls').hidden=true
       try {
         const image=await createImageBitmap(target.files[0])
         try {

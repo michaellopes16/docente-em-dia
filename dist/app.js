@@ -229,7 +229,7 @@ function render() {
   const menu=account.admin?{...pages,admin:['⚙','Administração']}:
     account.enabled&&!account.access?.active?{plano:pages.plano}:pages
   $('#nav').innerHTML=Object.entries(menu).map(([key,[icon,label]])=>'<a href="#'+key+'" '+(key===current?'class="active" aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+label+'</a>').join('')
-  $('#crumb').textContent=menu[current][1]
+  $('#crumb').textContent=menu[current][1]+(document.querySelector('meta[name=docente-validation]')?' · Ambiente de validação':'')
   $('#today').textContent=fmt(now,{day:'numeric',month:'long',year:'numeric'})
   $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,perfil:()=>profilePage({profile,heading,input,esc}),admin:administration})[current]()
   if(current==='perfil')bindProfile($('#profileForm'),profile,async next=>{

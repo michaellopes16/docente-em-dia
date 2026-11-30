@@ -1,20 +1,40 @@
 import QRCode from 'qrcode'
 import {letters,objectiveRows} from './exam-model.js'
 
-const width=960, height=670
-const qr={x:28,y:226,size:215}
-const anchors=[[16,16],[944,16],[16,654],[944,654]]
-const positions=(index,column)=>[288+Math.floor(index/20)*222+column*30,99+index%20*27]
-const payload=exam=>'DOCENTE-SHEET1:'+exam.id+':'+(exam.sheetVersion??'original')
+const legacy={
+  width:960,height:670,qr:{x:28,y:226,size:215},
+  anchors:[[16,16],[944,16],[16,654],[944,654]],
+  positions:(index,column)=>[288+Math.floor(index/20)*222+column*30,99+index%20*27],
+  columns:20,bubble:9
+}
+const payload=(exam,version)=>'DOCENTE-SHEET'+version+':'+exam.id+':'+(exam.sheetVersion??'original')
+
+function layout(rows,moduleCount){
+  const columns=Math.ceil(rows.length/20)||1
+  const rowCount=Math.min(rows.length,20)
+  const alternatives=Math.max(2,...rows.map(({q})=>q.alternatives.length))
+  const gap=alternatives*24+42
+  const width=222+columns*gap
+  const height=Math.max(210,70+rowCount*21)
+  const size=moduleCount*Math.max(1,Math.floor(152/moduleCount))
+  return {
+    width,height,qr:{x:22,y:Math.round((height-size)/2),size},
+    anchors:[[12,12],[width-12,12],[12,height-12],[width-12,height-12]],
+    positions:(index,column)=>[224+Math.floor(index/20)*gap+column*24,52+index%20*21],
+    columns:20,bubble:8
+  }
+}
 
 export function drawAnswerSheet(canvas,exam){
+  const rows=objectiveRows(exam.questions)
+  const modules=QRCode.create(payload(exam,2),{errorCorrectionLevel:'M'}).modules
+  const {width,height,qr,anchors,positions,columns,bubble}=layout(rows,modules.size)
   canvas.width=width
   canvas.height=height
   const c=canvas.getContext('2d')
   c.fillStyle='#fff'; c.fillRect(0,0,width,height)
   c.fillStyle='#000'
   for(const [x,y] of anchors)c.fillRect(x-6,y-6,12,12)
-  const modules=QRCode.create(payload(exam),{errorCorrectionLevel:'M'}).modules
   const step=qr.size/modules.size
   for(let y=0;y<modules.size;y++){
     for(let x=0;x<modules.size;x++)if(modules.get(y,x)){
@@ -22,19 +42,19 @@ export function drawAnswerSheet(canvas,exam){
       c.fillRect(qr.x+left,qr.y+top,Math.round((x+1)*step)-left,Math.round((y+1)*step)-top)
     }
   }
-  c.font='16px sans-serif'; c.textAlign='center'; c.textBaseline='middle'
-  objectiveRows(exam.questions).forEach(({q:question,number},i)=>{
+  c.font='14px sans-serif'; c.textAlign='center'; c.textBaseline='middle'
+  rows.forEach(({q:question,number},i)=>{
     const [x,y]=positions(i,0)
     c.fillText(String(number),x-27,y)
     question.alternatives.forEach((_,j)=>{
       const [cx,cy]=positions(i,j)
-      c.beginPath();c.arc(cx,cy,9,0,2*Math.PI);c.stroke()
-      if(i%20===0)c.fillText(letters[j],cx,cy-25)
+      c.beginPath();c.arc(cx,cy,bubble,0,2*Math.PI);c.stroke()
+      if(i%columns===0)c.fillText(letters[j],cx,cy-25)
     })
   })
 }
 
-function projector(location){
+function projector(location,qr){
   const a=location.topLeftCorner, b=location.topRightCorner
   const c=location.bottomRightCorner, d=location.bottomLeftCorner
   const dx1=b.x-c.x, dx2=d.x-c.x, dx3=a.x-b.x+c.x-d.x
@@ -51,11 +71,14 @@ function projector(location){
 }
 
 export function readAnswerSheet(image,code,exams){
-  const current=exams.find(exam=>code.data.startsWith('DOCENTE-SHEET1:'+exam.id+':'))
-  const old=current?.previousCards?.find(card=>payload({...card,id:current.id})===code.data)
-  const exam=current&&(payload(current)===code.data?current:old&&{...current,...old})
+  const version=code.data.startsWith('DOCENTE-SHEET2:')?2:1
+  const current=exams.find(exam=>code.data.startsWith('DOCENTE-SHEET'+version+':'+exam.id+':'))
+  const old=current?.previousCards?.find(card=>payload({...card,id:current.id},version)===code.data)
+  const exam=current&&(payload(current,version)===code.data?current:old&&{...current,...old})
   if(!exam)return {error:'Este cartão pertence a uma prova indisponível ou a uma versão anterior. Confira a prova antes de corrigir.'}
-  const project=projector(code.location)
+  const rows=objectiveRows(exam.questions)
+  const {qr,anchors,positions}=version===1?legacy:layout(rows,QRCode.create(code.data,{errorCorrectionLevel:'M'}).modules.size)
+  const project=projector(code.location,qr)
   if(!project)return {error:'Não foi possível alinhar o cartão-resposta.'}
   function ink(x,y,radius){
     let dark=0,total=0
@@ -74,12 +97,12 @@ export function readAnswerSheet(image,code,exams){
   if(anchors.some(([x,y])=>(ink(x,y,4)??0)<.5)){
     return {error:'Enquadre todo o cartão, incluindo os quatro quadrados pretos. Mantenha a folha plana e a câmera de frente.'}
   }
-  const rows=objectiveRows(exam.questions)
+  const corners=anchors.map(([x,y])=>project(x,y))
   const marks=rows.map(({q},i)=>{
-    const ratios=q.alternatives.map((_,j)=>ink(...positions(i,j),6))
+    const ratios=q.alternatives.map((_,j)=>ink(...positions(i,j),version===1?6:5))
     const filled=ratios.map((level,j)=>level>=.65?letters[j]:'').filter(Boolean)
     if(ratios.some(level=>level===null||(level>=.24&&level<.65))||filled.length>1)return '?'
     return filled[0]??'-'
   })
-  return {exam,marks,rows}
+  return {exam,marks,rows,corners:[corners[0],corners[1],corners[3],corners[2]]}
 }
