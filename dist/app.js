@@ -487,4 +487,23 @@ for(const type of ['dragstart','dragover','drop','dragend'])document.addEventLis
 window.addEventListener('hashchange',()=>{examsFeature.stopCamera();render()})
 render()
 account.start()
+const mobileMenu=$('#mobileMenu')
+const menuOpen=$('#menuOpen')
+const menuClose=$('#menuClose')
+const sidebar=$('.sidebar')
+const mobileLayout=matchMedia('(max-width: 690px)')
+function placeSidebar(){
+  if(mobileLayout.matches)mobileMenu.append(sidebar)
+  else {
+    if(mobileMenu.open)mobileMenu.close()
+    mobileMenu.after(sidebar)
+  }
+}
+placeSidebar()
+mobileLayout.addEventListener('change',placeSidebar)
+menuOpen.onclick=()=>{mobileMenu.showModal();menuClose.focus()}
+menuClose.onclick=()=>mobileMenu.close()
+mobileMenu.addEventListener('click',event=>{
+  if(event.target===mobileMenu||event.target.closest('a[href^="#"]'))mobileMenu.close()
+})
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{})

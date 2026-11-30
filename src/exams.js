@@ -395,17 +395,20 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<svg id="scanOverlay" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="8,13 92,13 92,87 8,87"/></svg></div>'+
       '<div id="scanCaptureControls" class="tools" hidden><button type="button" id="scanCapture" class="btn primary" data-action="captureScan" disabled>Capturar foto</button></div>'+
       '<p id="scanStatus" role="status"></p></section>'
-    return '<section class="panel scanner"><div class="sectionhead"><div><span class="eyebrow">Resultado da leitura</span><h2>'+esc(key.title)+'</h2></div>'+button('Ler outro QR','resetScan')+'</div>'+
-      '<p>Confira as respostas detectadas. Use - para questão em branco e ? para marcação duvidosa. Você pode ajustar as letras antes de usar a pontuação.</p>'+
-      '<label>Respostas do estudante<input id="markedAnswers" placeholder="Ex.: A B C D · use - para pular" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
-      '<p id="scoreSummary" role="status"></p><div id="scoreTable"></div>'+
-      (key.manual?.length?'<h3>Correção manual</h3><p>Informe os pontos das questões manuais para concluir a nota.</p>'+
+    return '<section class="panel scanner scan-result"><div class="scan-result-header"><h2>'+esc(key.title)+'</h2>'+
+      '<details class="scan-help"><summary aria-label="Como revisar a correção">ⓘ</summary><p>Confira as respostas lidas. Use <strong>-</strong> para questão em branco e <strong>?</strong> para marcação duvidosa. Confirme os pontos das questões manuais antes de lançar a nota. A planilha usa a escala de 0 a 10.</p></details></div>'+
+      '<div class="scan-score"><p id="scoreSummary" role="status"></p><p id="scorePending"></p></div>'+
+      '<details class="scan-fold" id="reviewAnswers"><summary>Conferir respostas</summary><div class="scan-fold-body">'+
+      '<label>Respostas do estudante<input id="markedAnswers" placeholder="A B C D" autocomplete="off" maxlength="180" value="'+esc(answers.join(' '))+'"></label>'+
+      '<div id="scoreTable"></div></div></details>'+
+      (key.manual?.length?'<section class="scan-manual"><h3>Correção manual</h3>'+
         key.manual.map(row=>'<div class="tools"><label>Questão '+row.number+' · até '+formatPoints(row.points)+' pts<input type="number" min="0" max="'+row.points+'" step="0.01" inputmode="decimal" data-manual-score="'+row.number+'" value="'+(manualScores[row.number]??'')+'"></label>'+
-          button('Confirmar pontos','confirmManualScore','',row.number)+'<span id="manual-status-'+row.number+'" role="status"></span></div>').join(''):'')+
-      '<form id="postExamGrade" class="stack"><h3>Lançar nota em uma atividade</h3><p>A nota será convertida para a escala de 0 a 10 da planilha.</p>'+
+          button('Confirmar pontos','confirmManualScore','',row.number)+'<span id="manual-status-'+row.number+'" role="status"></span></div>').join('')+'</section>':'')+
+      '<details class="scan-fold" id="gradeDestination"><summary>Lançar nota em uma atividade</summary><form id="postExamGrade" class="scan-fold-body">'+
       '<label>Disciplina<select name="subject">'+options([['','Selecione a disciplina'],...subjectOptions()],key.subject??'')+'</select></label>'+
       '<label>Atividade<select name="activity" required></select></label><label>Estudante<select name="student" required></select></label>'+
-      '<button type="submit" class="btn primary" disabled>Lançar nota</button><p role="status"></p></form>'+
+      '<button type="submit" class="btn primary" disabled>Lançar nota</button><p role="status"></p></form></details>'+
+      '<div class="scan-next">'+button('Corrigir outra prova','resetScan')+'</div>'+
       '</section>'
   }
   function bindGradeForm(save){
@@ -455,6 +458,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       }
     }
     refresh()
+    const result=gradeExam(key,answers,manualScores)
+    document.querySelector('#reviewAnswers').open=!!result.pending.length||answers.length<result.rows.length
   }
   function renderScore(){
     const {rows,pending,manualPending,earned,maximum,complete}=gradeExam(key,answers,manualScores)
@@ -468,10 +473,13 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const total=rows.filter(row=>row.right).length
     const missing=rows.length-answers.length
     const blank=answers.filter(answer=>answer==='-').length
-    const notice=pending.length?' · Marcação não identificada na'+(pending.length>1?'s questões ':' questão ')+pending.join(', '):''
-    document.querySelector('#scoreSummary').textContent=(complete?'Nota final: ':'Nota provisória: ')+formatPoints(earned)+' / '+formatPoints(maximum)+' pts · '+
-      total+' de '+rows.length+' objetivas corretas · '+blank+' em branco'+notice+
-      (missing?' · '+missing+' sem resposta informada':'')+(manualPending.length?' · '+manualPending.length+' aguardando correção manual':'')
+    document.querySelector('#scoreSummary').textContent=(complete?'Nota final · ':'Nota provisória · ')+formatPoints(earned)+' / '+formatPoints(maximum)+' pts'
+    const notes=[total+' de '+rows.length+' corretas']
+    if(blank)notes.push(blank+' em branco')
+    if(pending.length)notes.push('Marcação não identificada: '+pending.join(', '))
+    if(missing)notes.push(missing+' sem resposta informada')
+    if(manualPending.length)notes.push(manualPending.length+' a confirmar')
+    document.querySelector('#scorePending').textContent=notes.join(' · ')
     document.querySelector('#scoreTable').innerHTML='<table><thead><tr><th>Questão</th><th>Correta</th><th>Resposta lida</th><th>Pontos</th></tr></thead><tbody>'+
       rows.map((row,i)=>'<tr'+(row.marked==='?'?' class="score-review"':'')+'><td>'+row.number+'</td><td>'+row.correct+'</td><td>'+
         (row.marked==='?'?'⚠ Marcação não identificada':row.marked?esc(row.marked)+(row.right?' ✓':' ×'):answers[i]==='-'?'Em branco':'Não informada')+
