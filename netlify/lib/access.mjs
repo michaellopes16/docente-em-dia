@@ -99,17 +99,50 @@ export async function manageAccess(blobs,action,login,account,admin,body){
     return mutate(blobs,state=>{
       const entry=state.codes[digest(code)]
       if(!entry||entry.revoked||entry.usedBy)return failure('Código inválido, revogado ou já utilizado.',409)
+      if(entry.email&&entry.email!==account?.email)return failure('Use o e-mail informado no pagamento.',403)
       const current=state.members[login]
       if(current?.blocked)return failure('Esta conta está suspensa.',403)
       if(current?.plan==='free')return failure('Sua conta já tem gratuidade integral.',409)
       if(entry.plan==='trial'&&(account?.trialByDefault||current?.trialUsed||(current?.plan&&current.expires>Date.now()))){
         return failure('O teste é válido uma vez por conta e antes de um plano ativo.',409)
       }
-      const expires=entry.plan==='free'?null:Math.max(Date.now(),accessStatus(state,login,account,admin).expires??0)+plans[entry.plan]*day
+      const expires=entry.plan==='free'?null:Math.max(Date.now(),accessStatus(state,login,account,admin).expires??0)+plans[entry.plan]*day*(entry.periods??1)
       state.members[login]={plan:entry.plan,expires,trialUsed:entry.plan==='trial'||!!current?.trialUsed}
       entry.usedBy=login
       return {access:accessStatus(state,login,account,admin)}
     })
   }
   return failure('Operação indisponível.',405)
+}
+
+export function recordPayment(blobs,{payment,subscription,plan,email,code,customer}){
+  return mutate(blobs,state=>{
+    state.billing??={payments:{},subscriptions:{}}
+    const {payments,subscriptions}=state.billing
+    const previous=payments[payment]
+    if(previous)return {...previous,replay:true}
+    const original=subscriptions[subscription]
+    if(original&&(original.plan!==plan||original.customer!==customer||original.email!==email)){
+      return failure('A cobrança não corresponde à assinatura original.',409)
+    }
+    const codeHash=original?.codeHash??digest(code)
+    const entry=state.codes[codeHash]??={plan,email,created:Date.now(),label:code.slice(-12),periods:0}
+    const login=entry.usedBy
+    const member=login&&state.members[login]
+    const renewed=!!login
+    if(member&&member.plan!=='free'){
+      state.members[login]={...member,plan,expires:Math.max(Date.now(),member.expires??0)+plans[plan]*day}
+    }else if(!renewed)entry.periods++
+    subscriptions[subscription]??={plan,customer,email,codeHash}
+    return payments[payment]={plan,email,renewed,sent:false}
+  })
+}
+
+export function markPaymentEmailSent(blobs,payment){
+  return mutate(blobs,state=>{
+    const entry=state.billing?.payments[payment]
+    if(!entry)return failure('Cobrança não encontrada.',404)
+    entry.sent=true
+    return {ok:true}
+  })
 }

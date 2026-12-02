@@ -168,3 +168,39 @@ turmas são copiados. Sessões e contadores temporários são recriados.
 Guarde as credenciais apenas em um gerenciador de segredos ou nas variáveis
 privadas do deploy. Os dados do ambiente de validação que estavam em
 `localStorage` pertencem ao navegador e ficam fora da cópia das contas.
+
+## Pagamentos automáticos em sandbox
+
+A função `billing-webhook` aceita confirmações do Asaas Sandbox em um **projeto
+Netlify separado**. Ela consulta novamente a cobrança, valida seu valor e
+vínculo com a assinatura e envia um e-mail de teste pelo Resend. O código é
+resgatado com o mesmo e-mail do pagamento. Renovações de uma assinatura já
+vinculada estendem o acesso. A função de teste fica desativada no site oficial.
+
+No projeto isolado, use Netlify Blobs e configure as variáveis abaixo no escopo
+Functions. Guarde os valores confidenciais como segredos do deploy.
+
+| Variável | Valor |
+| --- | --- |
+| `DOCENTE_BILLING_MODE` | `sandbox` |
+| `BILLING_SANDBOX_SITE_ID` | ID do projeto Netlify separado |
+| `BILLING_APP_URL` | URL HTTPS do aplicativo de teste |
+| `ASAAS_SANDBOX_API_KEY` | Chave de API do ambiente de teste |
+| `ASAAS_SANDBOX_WEBHOOK_TOKEN` | Segredo escolhido para o webhook do Asaas |
+| `ASAAS_SANDBOX_MONTHLY_LINK` | ID do link recorrente mensal em teste |
+| `ASAAS_SANDBOX_ANNUAL_LINK` | ID do link recorrente anual em teste |
+| `BILLING_CODE_SECRET` | Segredo aleatório de pelo menos 32 bytes, mantenha estável |
+| `BILLING_SANDBOX_RECIPIENT` | Único endereço autorizado a receber e-mails de teste |
+| `BILLING_EMAIL_FROM` | Remetente autorizado no Resend |
+| `RESEND_API_KEY` | Chave de envio do Resend |
+
+No Asaas Sandbox, aponte o webhook de cobranças para
+`/.netlify/functions/billing-webhook` e selecione `PAYMENT_CONFIRMED` e
+`PAYMENT_RECEIVED`. Use o mesmo segredo no Asaas e na Netlify. Confirme em
+sandbox se o checkout recorrente aceita R$ 4,90/mês e R$ 49,90/ano e retorna
+a identificação do link na primeira cobrança. Use o mesmo e-mail no checkout
+e no cadastro do app de teste. Verifique confirmação, resgate, renovação e
+reprocessamento do mesmo evento.
+
+Cobranças reais, tratamento de estorno e painel de acompanhamento e reenvio
+ainda precisam de implementação e validação antes de ativar em produção.
