@@ -120,9 +120,19 @@ A Netlify continua sendo o ambiente final com autenticação e persistência. Ge
 
 ## Lembretes de aula
 
-Abra **Agenda → Lembretes** para ativar o aviso no navegador. O app consulta as aulas do dia seguinte pelo horário de Brasília enquanto a página está aberta. A autorização e o controle dos avisos ficam neste navegador.
+Abra **Agenda → Lembretes → Ativar neste aparelho** e permita notificações.
+O aviso push chega na véspera, inclusive com o app fechado. No iPhone, abra
+o app pelo ícone instalado na Tela de Início para ativar essa opção.
 
-Para receber alertas com o app fechado, use **Baixar calendário (.ics)** e importe o arquivo no seu calendário. Cada evento inclui um alerta para as 9h da véspera no horário local do calendário. Confira se o importador preservou os alertas e ajuste o evento no calendário caso a aula seja remarcada.
+Na Netlify, configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`
+no escopo Functions e no contexto Production. Gere as chaves localmente com
+`npx web-push generate-vapid-keys` e marque a chave privada como segredo.
+Use um contato técnico em `VAPID_SUBJECT`, no formato `mailto:`. Republique
+depois de configurar os valores e mantenha as chaves estáveis entre deploys.
+O primeiro envio roda às 9h de Brasília e a função volta a verificar a cada
+hora até as 16h. Cada aparelho recebe no máximo um lembrete bem-sucedido por
+dia. A função consulta as aulas no momento do envio e lê o mesmo armazenamento
+da API de contas.
 
 ## Aplicativo na Vercel e armazenamento
 

@@ -1,4 +1,3 @@
-import {lessonCalendar} from './reminders.js'
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
@@ -134,75 +133,70 @@ function reminderPanel(){
     (lessons.length?'<ul>'+lessons.map(lesson=>'<li>'+button(esc(lesson.title),'editLesson','',lesson.id)+' <small>'+esc(subject(lesson.subject)?.name)+'</small></li>').join('')+'</ul>':
       '<p class="muted">Nenhuma aula prevista.</p>')+'</section>'
 }
-const reminderScope=()=>account.user??'local'
-function lessonReminderSettings(){
-  const browserAllowed='Notification' in window&&Notification.permission==='granted'&&localStorage.getItem('lesson-alert:'+reminderScope())==='on'
+const reminderPreference=()=> 'lesson-push:'+account.user
+const pushEndpoint='/.netlify/functions/account?action=push'
+async function lessonReminderSettings(){
   editor('Lembretes de aula',
-    '<p>Veja as aulas de amanhã na Agenda. Com o app aberto, você também pode receber um aviso do navegador.</p>'+
-    '<p>Para receber avisos com o app fechado, importe as aulas no calendário do celular e confira se o alerta da véspera foi mantido. Se uma aula mudar de data, atualize o evento no calendário.</p>'+
-    '<div class="tools">'+button(browserAllowed?'Desativar aviso no navegador':'Ativar aviso no navegador','toggleLessonAlerts')+
-    button('Baixar calendário (.ics)','downloadLessonCalendar')+'</div><p role="status" id="lessonAlertStatus"></p>',()=>false)
+    '<p>Receba no celular um aviso automático na véspera, mesmo com o app fechado.</p>'+
+    '<div class="tools">'+button('Ativar neste aparelho','toggleLessonAlerts')+'</div>'+
+    '<p role="status" id="lessonAlertStatus"></p>',()=>false)
   $('#actions').innerHTML=button('Concluir','closeLessonReminders')
-}
-async function showLessonAlert(){
-  if(!('Notification' in window)||Notification.permission!=='granted'||!navigator.serviceWorker)return
-  const scope=reminderScope()
-  if(localStorage.getItem('lesson-alert:'+scope)!=='on')return
-  const lessons=tomorrowLessons()
-  if(!lessons.length)return
-  const stamp=now+':'+JSON.stringify(lessons.map(lesson=>lesson.id).sort())
-  if(localStorage.getItem('lesson-alert-sent:'+scope)===stamp)return
-  const registration=await navigator.serviceWorker.getRegistration()
-  if(!registration||scope!==reminderScope())return
+  const status=$('#lessonAlertStatus')
+  const trigger=$('[data-action=toggleLessonAlerts]')
+  trigger.disabled=true
+  if(!account.enabled){
+    status.textContent='Entre na versão de produção para ativar os avisos.'
+    return
+  }
+  if(!('Notification' in window)||!('PushManager' in window)||!navigator.serviceWorker){
+    status.textContent='Se estiver no iPhone, adicione o app à Tela de Início e abra pelo ícone. Em outros aparelhos, tente um navegador que ofereça notificações.'
+    return
+  }
   try{
-    await registration.showNotification('Aulas de amanhã',{
-      body:lessons.slice(0,3).map(lesson=>lesson.title).join(' · ')+(lessons.length>3?' e mais '+(lessons.length-3):''),
-      icon:'./icon.png',tag:'docente-amanha'
-    })
-    localStorage.setItem('lesson-alert-sent:'+scope,stamp)
-  }catch{}
+    const response=await fetch(pushEndpoint,{cache:'no-store'})
+    const result=await response.json()
+    const registration=await navigator.serviceWorker.getRegistration()
+    if(!response.ok||!result.publicKey||!registration)throw new Error()
+    trigger.dataset.publicKey=result.publicKey
+    const subscription=await registration.pushManager.getSubscription()
+    const active=!!subscription&&localStorage.getItem(reminderPreference())==='on'&&Notification.permission==='granted'
+    if(active){
+      trigger.textContent='Desativar neste aparelho'
+      trigger.dataset.active='true'
+      status.textContent='Avisos automáticos ativados.'
+    }
+    trigger.disabled=false
+  }catch{status.textContent='Os avisos automáticos ainda estão indisponíveis. Tente novamente mais tarde.'}
 }
 async function toggleLessonAlerts(_,trigger){
   const status=$('#lessonAlertStatus')
-  const key='lesson-alert:'+reminderScope()
-  if(!('Notification' in window)||!navigator.serviceWorker){
-    status.textContent='Este navegador não oferece avisos. Use o calendário do celular.'
-    return
-  }
-  if(localStorage.getItem(key)==='on'&&Notification.permission==='granted'){
-    localStorage.removeItem(key)
-    trigger.textContent='Ativar aviso no navegador'
-    status.textContent='Avisos do navegador desativados.'
-    return
-  }
+  const preference=reminderPreference()
+  const enabled=trigger.dataset.active!=='true'
   trigger.disabled=true
   try{
-    if(await Notification.requestPermission()!=='granted'){
-      status.textContent='O navegador não liberou os avisos. Confira as permissões ou use o calendário.'
+    if(enabled&&await Notification.requestPermission()!=='granted'){
+      status.textContent='Permita notificações nas configurações do navegador para receber os avisos.'
       return
     }
-    localStorage.setItem(key,'on')
-    trigger.textContent='Desativar aviso no navegador'
-    status.textContent='Avisos ativados para este navegador.'
-    void showLessonAlert()
-  }catch{status.textContent='Não foi possível ativar o aviso. Use o calendário do celular.'}
+    const registration=await navigator.serviceWorker.getRegistration()
+    let subscription=await registration.pushManager.getSubscription()
+    if(enabled){
+      const key=Uint8Array.from(atob(trigger.dataset.publicKey.replace(/-/g,'+').replace(/_/g,'/')),char=>char.charCodeAt(0))
+      subscription??=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+    }
+    if(subscription){
+      const response=await fetch(pushEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({enabled,subscription:subscription.toJSON()})})
+      if(!response.ok)throw new Error()
+      if(!enabled)await subscription.unsubscribe()
+    }
+    if(enabled)localStorage.setItem(preference,'on')
+    else localStorage.removeItem(preference)
+    trigger.dataset.active=String(enabled)
+    trigger.textContent=enabled?'Desativar neste aparelho':'Ativar neste aparelho'
+    status.textContent=enabled?'Avisos automáticos ativados.':'Avisos desativados neste aparelho.'
+  }catch{status.textContent='Não foi possível salvar a configuração dos avisos. Tente novamente.'}
   finally{trigger.disabled=false}
-}
-async function downloadLessonCalendar(){
-  const lessons=byDate(data.lessons).filter(lesson=>lesson.date>=shift(now,1)&&lesson.status!=='done')
-  if(!lessons.length){$('#lessonAlertStatus').textContent='Nenhuma aula futura para exportar.';return}
-  const scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(reminderScope()))))
-    .slice(0,12).map(byte=>byte.toString(16).padStart(2,'0')).join('')
-  const blob=new Blob([lessonCalendar(lessons,id=>subject(id)?.name,scope)],{type:'text/calendar;charset=utf-8'})
-  const url=URL.createObjectURL(blob)
-  const download=document.createElement('a')
-  download.href=url
-  download.download='docente-lembretes.ics'
-  document.body.append(download)
-  download.click()
-  download.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),30000)
-  $('#lessonAlertStatus').textContent='Abra o arquivo no seu calendário e confira os avisos.'
 }
 function agenda() {
   const all=byDate(data.lessons)
@@ -321,7 +315,6 @@ function render() {
   $('#crumb').textContent=menu[current][1]+(document.querySelector('meta[name=docente-validation]')?' · Ambiente de validação':'')
   $('#today').textContent=fmt(now,{day:'numeric',month:'long',year:'numeric'})
   $('#view').innerHTML=({agenda,disciplinas:subjectList,orientacoes:()=>records(current),projetos:()=>records(current),notas:notes,provas:examsFeature.renderPage,plano:plan,perfil:()=>profilePage({profile,heading,input,esc}),admin:administration})[current]()
-  if(!account.enabled||account.access?.active)void showLessonAlert()
   if(current==='perfil')bindProfile($('#profileForm'),profile,async next=>{
     const previous=data.profile
     const workspace=data
@@ -533,7 +526,7 @@ const account=createAccount({
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
 const actions={...examsFeature.actions(render,save),
-  lessonReminderSettings,toggleLessonAlerts,downloadLessonCalendar,closeLessonReminders:()=>$('#dialog').close(),
+  lessonReminderSettings,toggleLessonAlerts,closeLessonReminders:()=>$('#dialog').close(),
   reloadAdmin:loadAdmin,
   blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),
   revokeCode:label=>adminOperation('revoke-code',{label}),
@@ -596,8 +589,5 @@ document.addEventListener('visibilitychange',()=>{
 })
 setInterval(()=>{
   if(day.format(new Date())!==now)render()
-  else if(!account.enabled||account.access?.active)void showLessonAlert()
 },60000)
-if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
-  if(!account.enabled||account.access?.active)return showLessonAlert()
-}).catch(()=>{})
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{})

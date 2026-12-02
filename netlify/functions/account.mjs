@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt as derive, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { getStore } from '@netlify/blobs'
-import {createNeonStore} from '../lib/neon-store.mjs'
+import {store} from '../lib/store.mjs'
+import {managePush} from '../lib/lesson-push.mjs'
 import {accessRegistry,accessStatus,manageAccess,checkoutLinks} from '../lib/access.mjs'
 
 const scrypt=promisify(derive)
@@ -11,11 +11,7 @@ const hash=text=>createHash('sha256').update(text).digest('hex')
 const reply=(body,status=200,headers={})=>Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}})
 const cookie=(token,age)=>`${cookieName}=${token}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`
 const tokenFor=request=>request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-docente=([a-f0-9]{64})(?:;|$)/)?.[1]
-function store(){
-  if(process.env.DOCENTE_STORAGE!=='neon')return getStore({name:'docente-v1',consistency:'strong'})
-  if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL ausente.')
-  return createNeonStore(process.env.DATABASE_URL)
-}
+
 
 async function readBody(request, limit) {
   const reader=request.body?.getReader()
@@ -118,6 +114,7 @@ export default async function handler(request,context) {
     }
     const {state}=await accessRegistry(blobs)
     const access=accessStatus(state,session.login,account,admin)
+    if(action==='push')return await managePush(blobs,request,session.login,access,reply,readBody)
     const workspace='workspace/'+hash(session.login)
     if(request.method==='GET'){
       const entry=access.active?await blobs.getWithMetadata(workspace,{type:'json'}):null

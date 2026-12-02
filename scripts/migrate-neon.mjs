@@ -5,7 +5,7 @@ import {neon} from '@neondatabase/serverless'
 import {createPostgresStore} from '../netlify/lib/neon-store.mjs'
 
 const {DATABASE_URL,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NETLIFY_SITE_URL}=process.env
-const prefixes=['user/','member/','workspace/']
+const prefixes=['user/','member/','workspace/','lesson-push/']
 const shouldCopy=key=>key==='access/v1'||prefixes.some(prefix=>key.startsWith(prefix))
 function validateConfig(){
   if(!DATABASE_URL||!NETLIFY_AUTH_TOKEN||!NETLIFY_SITE_ID||!NETLIFY_SITE_URL){
