@@ -1,4 +1,4 @@
-export const prices={monthly:'4,90',annual:'49,90'}
+export const prices={monthly:'5,90',annual:'49,90'}
 export async function loadCheckout(root=document){
   const buttons=[...root.querySelectorAll('[data-checkout]')]
   if(!buttons.length)return

@@ -4,7 +4,7 @@ import {store} from '../lib/store.mjs'
 
 const asaasBase='https://api-sandbox.asaas.com/v3'
 const productionSite='dd2d263b-634f-483f-9229-883847d00068'
-const plans={monthly:{cents:490,name:'Mensal'},annual:{cents:4990,name:'Anual'}}
+const plans={monthly:{cents:590,name:'Mensal'},annual:{cents:4990,name:'Anual'}}
 const validId=(id,prefix)=>typeof id==='string'&&id.startsWith(prefix)&&/^[a-zA-Z0-9_-]{5,100}$/.test(id)
 const safeEq=(given,expected)=>{
   const a=Buffer.from(given??''),b=Buffer.from(expected)
