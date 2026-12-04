@@ -1,6 +1,7 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {accessRegistry,recordPayment,markPaymentEmailSent} from '../lib/access.mjs'
 import {store} from '../lib/store.mjs'
+import {billingEmail} from '../lib/billing-email.mjs'
 
 const asaasBase='https://api-sandbox.asaas.com/v3'
 const productionSite='dd2d263b-634f-483f-9229-883847d00068'
@@ -54,18 +55,13 @@ export function createBillingHandler({env=process.env,fetcher=fetch,openStore=st
       const receipt=await recordPayment(db,{payment:paymentId,subscription:payment.subscription,plan,email,code,customer:payment.customer})
       if(receipt.error)return response(receipt.status,receipt.error)
       if(receipt.sent)return response(200,'Pagamento já processado.')
-      const activation=new URL('/app.html',env.BILLING_APP_URL)
-      activation.searchParams.set('cadastro','1')
       const name=String(customer.name??'').trim().split(/\s+/)[0]||'professor(a)'
       const emailResult=await fetcher('https://api.resend.com/emails',{
         method:'POST',
         headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'docente-sandbox-'+paymentId},
         body:JSON.stringify({
           from:env.BILLING_EMAIL_FROM,to:[email],
-          subject:'[Teste] Docente em Dia · '+(receipt.renewed?'Renovação confirmada':'Seu código de acesso'),
-          text:['Olá, '+name+'!', 'Seu pagamento de teste do plano '+plans[plan].name+' foi confirmado.',
-            receipt.renewed?'Seu acesso foi prorrogado.': 'Código: '+code+'\nAtive seu acesso em '+activation.href,
-            'Equipe Docente em Dia'].join('\n\n')
+          ...billingEmail({name,plan:plans[plan].name,code,renewed:receipt.renewed,appUrl:env.BILLING_APP_URL})
         }),signal:AbortSignal.timeout(8000)
       })
       if(!emailResult.ok)return response(503,'Envio pendente. Tente novamente.')
