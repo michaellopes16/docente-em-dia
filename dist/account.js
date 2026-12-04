@@ -2,6 +2,11 @@ const endpoint='/.netlify/functions/account'
 export function createAccount({load,read,render,notify,esc}) {
   const enabled=!document.querySelector('meta[name=docente-validation]')&&!location.hostname.endsWith('.chatgpt.site')
   let user=null, access=null, admin=false, status='checking', mode=new URLSearchParams(location.search).has('cadastro')?'register':'login', revision=null
+  let resetToken=new URLSearchParams(location.hash.slice(1)).get('redefinir')
+  if(resetToken){
+    mode='reset'
+    history.replaceState(history.state,'',location.pathname+location.search)
+  }
   let pending=Promise.resolve(), conflict=false, failed=false
 
   async function api(method='GET',action='',body) {
@@ -23,6 +28,7 @@ export function createAccount({load,read,render,notify,esc}) {
     conflict=false
     failed=false
     status=user?'ready':'signedOut'
+    if(resetToken)status='signedOut'
     if(user)load(account.data)
     render()
     if(user&&access?.active&&!account.data)save()
@@ -58,23 +64,27 @@ export function createAccount({load,read,render,notify,esc}) {
       view.innerHTML='<section class="login-card"><p role="status">Carregando seu espaço…</p></section>'
       return true
     }
-    const register=mode==='register'
-    view.innerHTML='<section class="login-card"><span class="eyebrow">DOCENTE EM DIA</span><h1>'+ (register?'Crie sua conta':'Acesse seu espaço')+'</h1>'+
-      '<p>Organize seu semestre, prepare aulas e monte avaliações em um só lugar.</p><form id="accountForm">'+
-      '<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>'+
-      (register?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
-      passwordField('password','Senha',register?'new-password':'current-password')+
-      (register?passwordField('confirmPassword','Confirmação da senha','new-password')+
+    const register=mode==='register', recover=mode==='recover', reset=mode==='reset'
+    const title=reset?'Redefina sua senha':recover?'Recupere sua senha':register?'Crie sua conta':'Acesse seu espaço'
+    const description=reset?'Escolha uma nova senha para sua conta.':recover?'Informe o usuário e o e-mail que você cadastrou neste site.':'Organize seu semestre, prepare aulas e monte avaliações em um só lugar.'
+    view.innerHTML='<section class="login-card"><span class="eyebrow">DOCENTE EM DIA</span><h1>'+ title+'</h1>'+
+      '<p>'+description+'</p><form id="accountForm">'+
+      (reset?'':'<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>')+
+      (register||recover?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
+      (recover?'':passwordField('password',reset?'Nova senha':'Senha',register||reset?'new-password':'current-password'))+
+      (register||reset?passwordField('confirmPassword','Confirmação da senha','new-password'):'')+
+      (register?
         '<label>Código de acesso (opcional)<input name="code" maxlength="48" autocomplete="off"></label>'+
         '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
-      '<button class="btn primary" type="submit">'+(register?'Criar conta':'Entrar')+'</button>'+
-      '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':'Criar uma conta')+'</button>'+
+      '<button class="btn primary" type="submit">'+(reset?'Salvar nova senha':recover?'Enviar link':register?'Criar conta':'Entrar')+'</button>'+
+      '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':recover||reset?'Voltar para entrar':'Criar uma conta')+'</button>'+
+      (!recover&&!reset?'<button class="btn" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
       '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'+
       '<dialog id="accountError" aria-labelledby="accountErrorTitle" aria-describedby="accountErrorText"><h2 id="accountErrorTitle"></h2>'+
       '<p id="accountErrorText"></p><form method="dialog"><button class="btn primary" autofocus>Entendi</button></form></dialog>'
     const popup=view.querySelector('#accountError')
-    const showError=text=>{
-      popup.querySelector('h2').textContent=register?'Não foi possível criar a conta':'Não foi possível entrar'
+    const showMessage=(text,heading)=>{
+      popup.querySelector('h2').textContent=heading||(reset?'Não foi possível redefinir a senha':recover?'Não foi possível solicitar o link':register?'Não foi possível criar a conta':'Não foi possível entrar')
       popup.querySelector('p').textContent=text
       popup.showModal()
     }
@@ -87,25 +97,47 @@ export function createAccount({load,read,render,notify,esc}) {
         button.textContent=(reveal?'Ocultar ':'Mostrar ')+label
       }
     }
-    view.querySelector('#accountSwitch').onclick=()=>{mode=register?'login':'register';render()}
+    view.querySelector('#accountSwitch').onclick=()=>{
+      resetToken=null
+      mode=register||recover||reset?'login':'register'
+      if(user)status='ready'
+      render()
+    }
+    const recoverButton=view.querySelector('#accountRecover')
+    if(recoverButton)recoverButton.onclick=()=>{mode='recover';render()}
     view.querySelector('#accountForm').onsubmit=async event=>{
       event.preventDefault()
       const form=event.currentTarget, submit=form.querySelector('[type=submit]')
       const message=form.querySelector('#accountMessage')
       const credentials=Object.fromEntries(new FormData(form))
-      if(register&&credentials.password!==credentials.confirmPassword){
-        showError('As senhas estão diferentes. Confira os dois campos e tente novamente.')
+      if((register||reset)&&credentials.password!==credentials.confirmPassword){
+        showMessage('As senhas estão diferentes. Confira os dois campos e tente novamente.')
         return
       }
       submit.disabled=true
       message.textContent='Aguarde…'
       try {
+        if(recover){
+          await api('POST','recover-password',credentials)
+          message.textContent=''
+          showMessage('Se o usuário e o e-mail corresponderem ao cadastro, você receberá um link válido por 30 minutos. Confira também a pasta de spam.','Confira seu e-mail')
+          return
+        }
+        if(reset){
+          await api('POST','reset-password',{...credentials,token:resetToken})
+          resetToken=null
+          user=null
+          mode='login'
+          render()
+          notify('Senha atualizada. Entre com a nova senha.')
+          return
+        }
         await api('POST',register?'register':'login',credentials)
         await refresh()
       } catch(error){
         message.textContent=''
-        showError(!register&&error.status===401
-          ? 'O usuário ou a senha não conferem. Use o nome de usuário cadastrado neste site e confira a senha. Se ainda não tem uma conta aqui, clique em “Criar uma conta”.'
+        showMessage(!register&&error.status===401
+          ? 'O usuário ou a senha não conferem. Use o nome de usuário cadastrado neste site e confira a senha. Se esqueceu a senha, selecione “Esqueci minha senha”.'
           : error.message)
       }
       finally{submit.disabled=false}
