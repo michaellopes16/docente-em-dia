@@ -47,6 +47,11 @@ export function createAccount({load,read,render,notify,esc}) {
     })
     return pending
   }
+  function passwordField(name,label,autocomplete){
+    return '<div><label for="'+name+'">'+label+'</label>'+
+      '<input id="'+name+'" name="'+name+'" type="password" required minlength="8" maxlength="128" autocomplete="'+autocomplete+'">'+
+      '<button type="button" class="btn" data-password="'+name+'" aria-controls="'+name+'">Mostrar '+label.toLowerCase()+'</button></div>'
+  }
   function gate(view){
     if(!enabled||status==='ready')return false
     if(status==='checking'){
@@ -58,24 +63,51 @@ export function createAccount({load,read,render,notify,esc}) {
       '<p>Organize seu semestre, prepare aulas e monte avaliações em um só lugar.</p><form id="accountForm">'+
       '<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>'+
       (register?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
-      '<label>Senha<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"></label>'+
-      (register?'<label>Repita a senha<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>'+
+      passwordField('password','Senha',register?'new-password':'current-password')+
+      (register?passwordField('confirmPassword','Confirmação da senha','new-password')+
         '<label>Código de acesso (opcional)<input name="code" maxlength="48" autocomplete="off"></label>'+
         '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
       '<button class="btn primary" type="submit">'+(register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':'Criar uma conta')+'</button>'+
-      '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'
+      '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'+
+      '<dialog id="accountError" aria-labelledby="accountErrorTitle" aria-describedby="accountErrorText"><h2 id="accountErrorTitle"></h2>'+
+      '<p id="accountErrorText"></p><form method="dialog"><button class="btn primary" autofocus>Entendi</button></form></dialog>'
+    const popup=view.querySelector('#accountError')
+    const showError=text=>{
+      popup.querySelector('h2').textContent=register?'Não foi possível criar a conta':'Não foi possível entrar'
+      popup.querySelector('p').textContent=text
+      popup.showModal()
+    }
+    for(const button of view.querySelectorAll('[data-password]')){
+      const field=view.querySelector('#'+button.dataset.password)
+      const label=button.textContent.slice('Mostrar '.length)
+      button.onclick=()=>{
+        const reveal=field.type==='password'
+        field.type=reveal?'text':'password'
+        button.textContent=(reveal?'Ocultar ':'Mostrar ')+label
+      }
+    }
     view.querySelector('#accountSwitch').onclick=()=>{mode=register?'login':'register';render()}
     view.querySelector('#accountForm').onsubmit=async event=>{
       event.preventDefault()
       const form=event.currentTarget, submit=form.querySelector('[type=submit]')
       const message=form.querySelector('#accountMessage')
+      const credentials=Object.fromEntries(new FormData(form))
+      if(register&&credentials.password!==credentials.confirmPassword){
+        showError('As senhas estão diferentes. Confira os dois campos e tente novamente.')
+        return
+      }
       submit.disabled=true
       message.textContent='Aguarde…'
       try {
-        await api('POST',register?'register':'login',Object.fromEntries(new FormData(form)))
+        await api('POST',register?'register':'login',credentials)
         await refresh()
-      } catch(error){message.textContent=error.message}
+      } catch(error){
+        message.textContent=''
+        showError(!register&&error.status===401
+          ? 'O usuário ou a senha não conferem. Use o nome de usuário cadastrado neste site e confira a senha. Se ainda não tem uma conta aqui, clique em “Criar uma conta”.'
+          : error.message)
+      }
       finally{submit.disabled=false}
     }
     return true
