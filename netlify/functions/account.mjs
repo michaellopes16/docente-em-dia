@@ -44,7 +44,9 @@ async function throttle(blobs,identity,limit=25) {
 async function recoverPassword(blobs,body,ip) {
   const {username,email}=body
   if(!await throttle(blobs,'recovery/ip/'+ip,10))return reply({error:'Muitas solicitações. Aguarde alguns minutos.'},429)
-  const base=process.env.DOCENTE_DEV_RECOVERY_URL
+  const previewHost=process.env.VERCEL_BRANCH_URL||process.env.VERCEL_URL
+  const base=process.env.DOCENTE_DEV_RECOVERY_URL||
+    (process.env.VERCEL_ENV==='preview'&&previewHost?'https://'+previewHost:'')
   const from=process.env.DOCENTE_DEV_RECOVERY_EMAIL_FROM
   if(!base||!from||!process.env.DOCENTE_DEV_RESEND_API_KEY)return reply({error:'A recuperação por e-mail está indisponível. Tente novamente mais tarde.'},503)
   const link=new URL('/app.html',base)
