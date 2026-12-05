@@ -105,3 +105,15 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
   .exam-print-two-columns > li pre { white-space: pre-wrap; }
   .exam-print-two-columns .katex-display { font-size: .9em; }
 }
+
+.password-field{position:relative}
+.password-field input{width:100%;min-height:44px;padding-inline-end:52px}
+.password-toggle{position:absolute;inset-block:0;inset-inline-end:0;display:grid;place-items:center;width:44px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--green)}
+.password-toggle:hover{background:#edf4ed}
+.password-toggle:focus-visible{outline-offset:-4px}
+.password-eye-slash{display:none}
+.password-visible .password-eye-slash{display:block}
+.account-text-action{justify-self:start;min-height:44px;padding:0;border:0;background:transparent;color:var(--green);text-decoration:underline;text-underline-offset:.2em}
+#accountError h2{margin:0 0 12px}
+#accountError p{margin:0;line-height:1.55}
+#accountError form{display:flex;justify-content:flex-end;margin-top:24px}
