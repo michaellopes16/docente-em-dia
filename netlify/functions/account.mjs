@@ -44,11 +44,9 @@ async function throttle(blobs,identity,limit=25) {
 async function recoverPassword(blobs,body,ip) {
   const {username,email}=body
   if(!await throttle(blobs,'recovery/ip/'+ip,10))return reply({error:'Muitas solicitações. Aguarde alguns minutos.'},429)
-  const sandbox=process.env.DOCENTE_BILLING_MODE==='sandbox'&&process.env.SITE_ID===process.env.BILLING_SANDBOX_SITE_ID
-  const base=process.env.DOCENTE_RECOVERY_URL||process.env.URL||
-    (sandbox?'https://docente-em-dia-pagamentos-teste.netlify.app':'')
-  const from=process.env.DOCENTE_RECOVERY_EMAIL_FROM||process.env.BILLING_EMAIL_FROM
-  if(!base||!from||!process.env.RESEND_API_KEY)return reply({error:'A recuperação por e-mail está indisponível. Tente novamente mais tarde.'},503)
+  const base=process.env.DOCENTE_DEV_RECOVERY_URL
+  const from=process.env.DOCENTE_DEV_RECOVERY_EMAIL_FROM
+  if(!base||!from||!process.env.DOCENTE_DEV_RESEND_API_KEY)return reply({error:'A recuperação por e-mail está indisponível. Tente novamente mais tarde.'},503)
   const link=new URL('/app.html',base)
   if(link.protocol!=='https:')return reply({error:'A recuperação por e-mail está indisponível.'},503)
   const accepted=reply({ok:true})
@@ -63,7 +61,7 @@ async function recoverPassword(blobs,body,ip) {
   try {
     const sent=await fetch('https://api.resend.com/emails',{
       method:'POST',
-      headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'},
+      headers:{Authorization:'Bearer '+process.env.DOCENTE_DEV_RESEND_API_KEY,'Content-Type':'application/json'},
       body:JSON.stringify({from,to:[account.email],subject:'Redefina sua senha | Docente em Dia',
         text:'Recebemos um pedido para redefinir sua senha no Docente em Dia.\n\n'+link.href+
           '\n\nO link vale por 30 minutos e só pode ser usado uma vez. Se você não solicitou a alteração, ignore este e-mail.'}),
@@ -141,13 +139,13 @@ async function authenticate(blobs,request,context,action) {
   return reply({user:login},200,{'Set-Cookie':cookie(token,lifetime)})
 }
 
-export default async function handler(request,context) {
+export default async function handler(request,context,openStore=store) {
   const url=new URL(request.url)
   const action=url.searchParams.get('action')
   if(request.method!=='GET'&&request.headers.get('origin')!==url.origin)return reply({error:'Origem não autorizada.'},403)
   if(process.env.DOCENTE_MAINTENANCE==='1')return reply({error:'Atualização em andamento. Tente novamente em alguns minutos.'},503,{'Retry-After':'120'})
   try {
-    const blobs=store()
+    const blobs=openStore()
     if(request.method==='POST'&&['register','login'].includes(action))return await authenticate(blobs,request,context,action)
     if(request.method==='POST'&&action==='recover-password')return await recoverPassword(blobs,await readBody(request,8192),context.ip??'unknown')
     if(request.method==='POST'&&action==='reset-password')return await resetPassword(blobs,await readBody(request,8192),context.ip??'unknown')
