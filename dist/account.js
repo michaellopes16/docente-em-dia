@@ -54,9 +54,12 @@ export function createAccount({load,read,render,notify,esc}) {
     return pending
   }
   function passwordField(name,label,autocomplete){
-    return '<div><label for="'+name+'">'+label+'</label>'+
+    return '<div><label for="'+name+'">'+label+'</label><div class="password-field">'+
       '<input id="'+name+'" name="'+name+'" type="password" required minlength="8" maxlength="128" autocomplete="'+autocomplete+'">'+
-      '<button type="button" class="btn" data-password="'+name+'" aria-controls="'+name+'">Mostrar '+label.toLowerCase()+'</button></div>'
+      '<button type="button" class="password-toggle" data-password="'+name+'" aria-controls="'+name+'" aria-label="Mostrar '+label.toLowerCase()+'">'+
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">'+
+      '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>'+
+      '<path class="password-eye-slash" d="m4 4 16 16"/></svg></button></div></div>'
   }
   function gate(view){
     if(!enabled||status==='ready')return false
@@ -78,7 +81,7 @@ export function createAccount({load,read,render,notify,esc}) {
         '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
       '<button class="btn primary" type="submit">'+(reset?'Salvar nova senha':recover?'Enviar link':register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':recover||reset?'Voltar para entrar':'Criar uma conta')+'</button>'+
-      (!recover&&!reset?'<button class="btn" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
+      (!recover&&!reset?'<button class="account-text-action" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
       '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'+
       '<dialog id="accountError" aria-labelledby="accountErrorTitle" aria-describedby="accountErrorText"><h2 id="accountErrorTitle"></h2>'+
       '<p id="accountErrorText"></p><form method="dialog"><button class="btn primary" autofocus>Entendi</button></form></dialog>'
@@ -90,11 +93,12 @@ export function createAccount({load,read,render,notify,esc}) {
     }
     for(const button of view.querySelectorAll('[data-password]')){
       const field=view.querySelector('#'+button.dataset.password)
-      const label=button.textContent.slice('Mostrar '.length)
+      const label=button.getAttribute('aria-label').slice('Mostrar '.length)
       button.onclick=()=>{
         const reveal=field.type==='password'
         field.type=reveal?'text':'password'
-        button.textContent=(reveal?'Ocultar ':'Mostrar ')+label
+        button.setAttribute('aria-label',(reveal?'Ocultar ':'Mostrar ')+label)
+        button.classList.toggle('password-visible',reveal)
       }
     }
     view.querySelector('#accountSwitch').onclick=()=>{
@@ -136,6 +140,10 @@ export function createAccount({load,read,render,notify,esc}) {
         await refresh()
       } catch(error){
         message.textContent=''
+        if(recover&&error.status===503){
+          showMessage('Não foi possível enviar o e-mail agora. '+error.message,'Recuperação de senha indisponível')
+          return
+        }
         showMessage(!register&&error.status===401
           ? 'O usuário ou a senha não conferem. Use o nome de usuário cadastrado neste site e confira a senha. Se esqueceu a senha, selecione “Esqueci minha senha”.'
           : error.message)
