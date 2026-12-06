@@ -49,17 +49,18 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<li'+(showCorrect&&letters[i]===q.correct?' class="correct-option"':'')+'>'+format(text)+'</li>').join('')+'</ol>'
     if(objective(q)&&q.type!=='matching')return content+choiceOptions()
     if(q.type==='open')return content+(showCorrect?'<p class="question-reference">'+esc(q.reference||'Correção manual')+'</p>':
-      '<div class="response-lines" aria-label="Espaço para resposta">'+Array.from({length:q.lines??4},()=>'<div></div>').join('')+'</div>')
+      q.lines===0?'':'<div class="response-lines" aria-label="Espaço para resposta">'+Array.from({length:q.lines??4},()=>'<div></div>').join('')+'</div>')
     const items=q.type==='matching'?q.pairs.map(pair=>pair[1]):q.items
     const displayed=items.length>1?[...items.slice(1),items[0]]:items
     if(q.type==='ordering')return content+'<p>Numere os itens na ordem correta.</p><ol class="manual-options">'+
       (showCorrect?items:displayed).map(text=>'<li>'+(showCorrect?'':'<span aria-hidden="true">____ </span>')+esc(text)+'</li>').join('')+'</ol>'
     const multipleChoice=objective(q)
-    return content+'<p>Associe os itens da coluna esquerda aos da direita.'+(multipleChoice?' Marque a alternativa com a sequência correta.':'')+'</p>'+
+    const sequence=multipleChoice&&q.matchingFormat==='sequence'
+    return content+'<p>Associe os itens da coluna esquerda aos da direita.'+(multipleChoice&&!sequence?' Marque a alternativa com a sequência correta.':'')+'</p>'+
       '<table class="matching-options"><thead><tr><th>Coluna 1</th><th>Coluna 2</th></tr></thead><tbody>'+
       q.pairs.map(([left,right],i)=>'<tr><td>'+(i+1)+'. '+esc(left)+'</td><td>'+
-        (showCorrect&&!multipleChoice?esc(right):String.fromCharCode(65+i)+'. '+esc(displayed[i]))+'</td></tr>').join('')+'</tbody></table>'+
-      (multipleChoice?choiceOptions():showCorrect?'':'<p class="match-blanks">'+q.pairs.map((_,i)=>(i+1)+' → ____').join('   ')+'</p>')
+        (showCorrect&&!multipleChoice?esc(right):(sequence?'( ) ':String.fromCharCode(65+i)+'. ')+esc(displayed[i]))+'</td></tr>').join('')+'</tbody></table>'+
+      (multipleChoice?(sequence?'<p class="matching-sequence-prompt">Qual é a sequência correta, de cima para baixo?</p>':'')+choiceOptions():showCorrect?'':'<p class="match-blanks">'+q.pairs.map((_,i)=>(i+1)+' → ____').join('   ')+'</p>')
   }
   const linesOf=text=>String(text??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
   function questionData(values,text){
@@ -69,7 +70,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const pairs=linesOf(values.pairs).map(line=>line.split('|').map(value=>value.trim()))
     const answers=type==='matching'?(values.matchingMode==='choice'?matchingChoices(pairs):{alternatives:[],correct:''}):{alternatives,correct}
     return {type,...answers,
-      reference:values.reference?.trim()??'',lines:Number(values.responseLines)||4,
+      reference:values.reference?.trim()??'',lines:values.responseSpace==='no'?0:Number(values.responseLines),
+      matchingFormat:answers.alternatives.length&&type==='matching'?'sequence':undefined,
       pairs,
       items:linesOf(values.sequence)}
   }
@@ -81,7 +83,14 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     for(const block of form.querySelectorAll('[data-type-fields]')){
       block.hidden=block.dataset.typeFields!==type
     }
+    updateResponseLines(form)
     formatRange=null
+  }
+  function updateResponseLines(form){
+    const count=form.elements.responseLines
+    const enabled=form.elements.questionType.value==='open'&&form.elements.responseSpace.value==='yes'
+    count.disabled=!enabled
+    count.closest('label').hidden=!enabled
   }
   function questionCard(q,actions,number){
     return '<article class="listcard question-card"'+(number!==undefined?' draggable="true" data-question="'+esc(q.id)+'" data-position="'+number+'"':'')+'>'+
@@ -106,10 +115,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
   function previewQuestion(form){
     const values=Object.fromEntries(new FormData(form))
     const text=editorValues(form)
+    const details=questionData(values,text)
     form.querySelector('#questionPreview').innerHTML=questionBody({
       rich:'html',prompt:text.prompt,image:values.image.trim()||uploadedImage,imageAlt:values.imageAlt,
-      ...questionData(values,text)
-    },true)
+      ...details
+    },details.type!=='open')
   }
   function formatSelection(action){
     const form=document.querySelector('#editor')
@@ -195,7 +205,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<div data-type-fields="choice">'+select('Resposta correta','correct',choices(),initial?.correct??'A')+'</div>'+
       '<div data-type-fields="boolean">'+select('Resposta correta','booleanCorrect',[['A','Verdadeiro'],['B','Falso']],initial?.correct==='B'?'B':'A')+'</div></div>'+
       '<div data-type-fields="open">'+area('Resposta esperada ou critérios de correção','reference',initial?.reference)+
-        input('Linhas na impressão','responseLines',initial?.lines??4,'number','min="1" max="15"')+'</div>'+
+        select('Deixar linhas para a resposta?','responseSpace',[['yes','Sim'],['no','Não']],initial?.lines===0?'no':'yes')+
+        input('Quantidade de linhas','responseLines',initial?.lines||4,'number','required min="1" max="15"')+'</div>'+
       '<div data-type-fields="matching">'+area('Pares (um por linha, no formato termo | resposta)','pairs',initial?.pairs?.map(pair=>pair.join(' | ')).join('\n'))+
         select('Forma de resposta','matchingMode',[['choice','Múltipla escolha (cartão-resposta)'],['manual','Ligação de pares (correção manual)']],initial?.type==='matching'&&!objective(initial)?'manual':'choice')+'</div>'+
       '<div data-type-fields="ordering">'+area('Itens em ordem correta (um por linha)','sequence',initial?.items?.join('\n'))+'</div>'+
@@ -216,7 +227,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
           alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(correct)])
         const validItems=items=>items.length>=2&&items.length<=10&&new Set(items).size===items.length&&items.every(item=>item&&item.length<=240)
         if(!prompt||prompt.length>20000||invalidChoice||
-          (type==='open'&&(!Number.isInteger(lines)||lines<1||lines>15||reference.length>3000))||
+          (type==='open'&&(!Number.isInteger(lines)||lines<0||lines>15||reference.length>3000))||
           (type==='matching'&&(!pairs.every(pair=>pair.length===2)||!validItems(pairs.map(pair=>pair[0]))||!validItems(pairs.map(pair=>pair[1]))))||
           (type==='ordering'&&!validItems(items))){
           notify('Confira o enunciado e as respostas. Associação e ordenação aceitam de 2 a 10 entradas distintas.')
@@ -226,9 +237,12 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         if(image&&!validQuestionImage(image)){notify('Informe um link de imagem HTTPS válido.');return false}
         const next={rich:'html',image,imageAlt:values.imageAlt.trim(),id:initial?.id??crypto.randomUUID(),subject:initial?.subject??subjectId,
           topic:values.topic.trim(),prompt,type}
-        if(objective(next))Object.assign(next,{alternatives:alternatives.slice(0,last+1),correct})
+        if(objective(details))Object.assign(next,{alternatives:alternatives.slice(0,last+1),correct})
         if(type==='open')Object.assign(next,{reference,lines})
-        if(type==='matching')next.pairs=pairs
+        if(type==='matching'){
+          next.pairs=pairs
+          if(details.matchingFormat)next.matchingFormat=details.matchingFormat
+        }
         if(type==='ordering')next.items=items
         if(q)banks()[banks().indexOf(q)]=next
         else banks().push(next)
@@ -701,6 +715,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     async change(target,render){
       if(target.name==='questionType'&&target.form?.id==='editor'){
         selectQuestionFields(target.form)
+        previewQuestion(target.form)
+        return
+      }
+      if(target.name==='responseSpace'&&target.form?.id==='editor'){
+        updateResponseLines(target.form)
         previewQuestion(target.form)
         return
       }
