@@ -184,3 +184,13 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
   .exam-paper .matching-options th:first-child { width: 34%; }
   .exam-paper .matching-options th, .exam-paper .matching-options td { overflow-wrap: anywhere; }
 }
+
+.matching-answer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; }
+#matchingChoicesEditor { min-width: 0; margin: 10px 0 0; border: 1px solid var(--line); border-radius: 8px; }
+#matchingChoicesEditor > label { margin-top: 8px; }
+
+@media print {
+  .exam-paper > .exam-print-two-columns > li { break-inside: auto; }
+  .exam-paper .exam-question-points { break-after: avoid; }
+  .exam-paper .exam-print-two-columns .matching-options tr { break-inside: avoid; }
+}
