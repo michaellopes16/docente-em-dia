@@ -230,3 +230,11 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
   .exam-paper .exam-student-name span { flex: 1; min-width: 0; border-bottom: .6pt solid #555; }
   .exam-paper .exam-student-date { white-space: nowrap; }
 }
+
+.bank-question-card { gap: 5px; }
+.bank-question-heading { margin: 0; overflow-wrap: anywhere; }
+.bank-question-card > .tools { margin-top: 6px; }
+dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
+.bank-question-dialog .dialoghead { margin-bottom: 14px; }
+.bank-question-dialog .dialoghead h2 { margin: 0; overflow-wrap: anywhere; }
+.bank-question-dialog .question-image img { display: block; width: auto; max-height: 60vh; }
