@@ -97,9 +97,30 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     count.closest('label').hidden=!enabled
   }
   function questionCard(q,actions,number){
-    return '<article class="listcard question-card"'+(number!==undefined?' draggable="true" data-question="'+esc(q.id)+'" data-position="'+number+'"':'')+'>'+
-      '<span class="eyebrow">'+(number>0?'Questão '+number+' · ':'')+esc(questionTypes[q.type??'choice'])+(q.topic?' · '+esc(q.topic):'')+'</span>'+
-      questionBody({...q,rich:q.rich??false},true)+'<div class="tools">'+actions+'</div></article>'
+    const inExam=number>0
+    const type=questionTypes[q.type??'choice']
+    const header=inExam?'<span class="eyebrow">Questão '+number+' · '+esc(type)+(q.topic?' · '+esc(q.topic):'')+'</span>':
+      '<h3 class="bank-question-heading">'+esc(q.topic||type)+'</h3>'+(q.topic?'<small>'+esc(type)+'</small>':'')
+    const content=inExam?questionBody({...q,rich:q.rich??false},true):''
+    const details=inExam?'':button('Ver mais','questionView','',q.id)
+    return '<article class="listcard question-card'+(inExam?'':' bank-question-card')+'"'+
+      (number!==undefined?' draggable="true" data-question="'+esc(q.id)+'" data-position="'+number+'"':'')+'>'+
+      header+content+'<div class="tools">'+details+actions+'</div></article>'
+  }
+  function viewQuestion(id){
+    const question=banks().find(q=>q.id===id)
+    if(!question)return
+    const dialog=document.createElement('dialog')
+    dialog.className='bank-question-dialog'
+    dialog.setAttribute('aria-labelledby','bankQuestionTitle')
+    const type=questionTypes[question.type??'choice']
+    dialog.innerHTML='<header class="dialoghead"><h2 id="bankQuestionTitle">'+esc(question.topic||type)+'</h2>'+
+      '<form method="dialog"><button type="submit" class="btn" autofocus>Fechar</button></form></header>'+
+      (question.topic?'<p class="muted">'+esc(type)+'</p>':'')+
+      questionBody({...question,rich:question.rich??false},true)
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true})
+    document.body.append(dialog)
+    dialog.showModal()
   }
   const formatTools=[
     ['Negrito','bold','<b>B</b>'],['Itálico','italic','<i>I</i>'],
@@ -682,6 +703,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     stopCamera,
     reset(){stopCamera();captured=null;subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
     actions:(render,persist)=>({
+      questionView:viewQuestion,
       examTab:id=>{stopCamera();captured=null;tab=id;render()},
       examVariant:id=>{
         const original=exams().find(e=>e.id===id)
