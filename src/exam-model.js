@@ -5,17 +5,17 @@ export function matchingChoices(pairs){
   if(pairs.length<2)return {alternatives:[],correct:''}
   const indexes=pairs.map((_,i)=>i)
   const rightOrder=[...indexes.slice(1),indexes[0]]
-  const key=indexes.map(i=>rightOrder.indexOf(i))
+  const key=rightOrder
   const orders=[key,...indexes.slice(1).map(i=>[...key.slice(i),...key.slice(0,i)])]
   for(let i=1;i<key.length;i++){
     const swap=[...key]
     ;[swap[0],swap[i]]=[swap[i],swap[0]]
     if(!orders.some(order=>order.every((value,j)=>value===swap[j])))orders.push(swap)
   }
-  const selected=orders.slice(0,letters.length)
-  selected.splice(1,0,selected.shift())
-  return {correct:'B',alternatives:selected.map(order=>order.map((column,i)=>
-    (i+1)+'-'+String.fromCharCode(65+column)).join(' · '))}
+  const selected=orders.slice(0,4)
+  const correctIndex=pairs.flat().join('|').split('').reduce((sum,char)=>sum+char.charCodeAt(0),0)%selected.length
+  selected.splice(correctIndex,0,selected.shift())
+  return {correct:letters[correctIndex],alternatives:selected.map(order=>order.map(index=>index+1).join(' – '))}
 }
 
 export const objectiveRows=questions=>questions.flatMap((q,index)=>objective(q)?[{q,number:q.number??index+1}]:[])
