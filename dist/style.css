@@ -117,3 +117,63 @@ dialog.question-dialog{width:min(1240px,calc(100% - 24px));max-width:none;paddin
 #accountError h2{margin:0 0 12px}
 #accountError p{margin:0;line-height:1.55}
 #accountError form{display:flex;justify-content:flex-end;margin-top:24px}
+
+@media print {
+  @page { margin: 15mm; }
+  body > .exam-paper { font: 10.5pt/1.45 system-ui, sans-serif; }
+  .exam-paper h1 { margin: 5pt 0 8pt; font: 700 20pt/1.15 system-ui, sans-serif; }
+  .exam-paper .exam-header { break-inside: avoid; }
+  .exam-paper .student-line {
+    margin: 10pt 0 8pt;
+    padding-block: 6pt;
+    border-block: .6pt solid #b7b7b7;
+    font-size: 10pt;
+  }
+  .exam-paper .exam-instructions { margin: 0 0 12pt; }
+  .exam-paper > .exam-questions { margin: 0; padding-inline-start: 21pt; }
+  .exam-paper > .exam-print-two-columns {
+    column-gap: 22pt;
+    list-style-position: outside;
+    padding-inline-start: 0;
+  }
+  .exam-paper > .exam-questions > li {
+    margin: 0 0 12pt;
+    padding: 6pt 0 0;
+    border-top: .6pt solid #c6c6c6;
+    orphans: 2;
+    widows: 2;
+  }
+  .exam-paper > .exam-print-two-columns > li {
+    margin-inline-start: 17pt;
+  }
+  .exam-questions > li::marker { font-weight: 700; }
+  .exam-paper .exam-question-points {
+    display: inline-block;
+    margin: 0 0 4pt;
+    padding: 0 4pt;
+    border: .5pt solid #acacac;
+    border-radius: 3pt;
+    font-size: 8pt;
+    line-height: 1.4;
+  }
+  .exam-paper .question-text { line-height: 1.45; font-weight: 400; }
+  .exam-paper .question-text p { margin: 0 0 5pt; }
+  .exam-paper .question-text :is(h2, h3, h4) { margin: 5pt 0 3pt; line-height: 1.25; }
+  .exam-paper .question-options { padding-inline-start: 18pt; line-height: 1.35; }
+  .exam-paper .question-options li { padding: 2pt 0 2pt 2pt; break-inside: avoid; }
+  .exam-paper .question-text pre, .exam-paper .question-options pre { padding: 5pt; font-size: 9pt; }
+  .exam-paper .question-image { margin: 7pt 0; break-inside: avoid; }
+  .exam-paper .question-image img {
+    display: block;
+    float: none;
+    width: 100%;
+    height: auto;
+    max-height: 155mm;
+    margin: 0;
+    object-fit: contain;
+  }
+  .exam-paper .exam-print-two-columns .question-image img { max-height: 105mm; }
+  .exam-paper .response-lines { margin: 6pt 0 0; }
+  .exam-paper .response-lines > div { break-inside: avoid; height: 18pt; }
+  .exam-paper .exam-key-qr { width: 96pt; height: auto; }
+}
