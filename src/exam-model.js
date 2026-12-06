@@ -1,6 +1,23 @@
 export const letters='ABCDE'
 export const questionTypes={choice:'Múltipla escolha',boolean:'Verdadeiro ou falso',open:'Aberta',matching:'Associação de pares',ordering:'Ordenação'}
-export const objective=q=>!q.type||q.type==='choice'||q.type==='boolean'
+export const objective=q=>!q.type||q.type==='choice'||q.type==='boolean'||(q.type==='matching'&&Array.isArray(q.alternatives)&&q.alternatives.length>=2&&/^[A-E]$/.test(q.correct??''))
+export function matchingChoices(pairs){
+  if(pairs.length<2)return {alternatives:[],correct:''}
+  const indexes=pairs.map((_,i)=>i)
+  const rightOrder=[...indexes.slice(1),indexes[0]]
+  const key=indexes.map(i=>rightOrder.indexOf(i))
+  const orders=[key,...indexes.slice(1).map(i=>[...key.slice(i),...key.slice(0,i)])]
+  for(let i=1;i<key.length;i++){
+    const swap=[...key]
+    ;[swap[0],swap[i]]=[swap[i],swap[0]]
+    if(!orders.some(order=>order.every((value,j)=>value===swap[j])))orders.push(swap)
+  }
+  const selected=orders.slice(0,letters.length)
+  selected.splice(1,0,selected.shift())
+  return {correct:'B',alternatives:selected.map(order=>order.map((column,i)=>
+    (i+1)+'-'+String.fromCharCode(65+column)).join(' · '))}
+}
+
 export const objectiveRows=questions=>questions.flatMap((q,index)=>objective(q)?[{q,number:q.number??index+1}]:[])
 export const validPoints=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100&&Math.abs(value*100-Math.round(value*100))<1e-8
 export const pointsOf=q=>validPoints(q.points)?q.points:1
