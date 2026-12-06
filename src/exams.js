@@ -202,7 +202,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<div class="rich-editor"><div class="format-tools" role="toolbar" aria-label="Formatação">'+
       formatTools.map(([label,cmd,icon])=>button('<span class="format-icon" aria-hidden="true">'+icon+'</span>'+label,'formatQuestion','',cmd)).join('')+'</div>'+fields+'</div>'+
       '<details class="question-media"><summary>Imagem da questão</summary>'+
-      input('Link HTTPS da imagem','image',initial?.image?.startsWith('https:')?q.image:'','url','maxlength="2000"')+
+      input('Link HTTPS da imagem','image',initial?.image?.startsWith('https:')?initial.image:'','url','maxlength="2000"')+
       '<label>Imagem do dispositivo<input id="questionImage" type="file" accept="image/*"></label>'+
       '<div class="tools">'+button('Remover imagem','removeQuestionImage')+'<small id="questionImageStatus" role="status"></small></div>'+
       input('Descrição da imagem','imageAlt',initial?.imageAlt,'text','maxlength="240"')+
