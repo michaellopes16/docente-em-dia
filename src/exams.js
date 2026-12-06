@@ -68,11 +68,15 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const alternatives=type==='boolean'?['Verdadeiro','Falso']:Array.from(letters,(_,i)=>text['alt'+i])
     const correct=type==='boolean'?values.booleanCorrect:values.correct
     const pairs=linesOf(values.pairs).map(line=>line.split('|').map(value=>value.trim()))
-    const answers=type==='matching'?(values.matchingMode==='choice'?matchingChoices(pairs):{alternatives:[],correct:''}):{alternatives,correct}
+    const generated=type==='matching'&&values.matchingMode==='choice'?matchingChoices(pairs):null
+    const matchingOverrides=generated?.alternatives.map((_,i)=>values['matchingAlt'+i]?.trim()??'')
+    const matchingCorrect=generated&&generated.alternatives[letters.indexOf(values.matchingCorrect)]?values.matchingCorrect:''
+    const answers=generated?{alternatives:generated.alternatives.map((value,i)=>matchingOverrides[i]||value),
+      correct:matchingCorrect||generated.correct}:type==='matching'?{alternatives:[],correct:''}:{alternatives,correct}
     return {type,...answers,
       reference:values.reference?.trim()??'',lines:values.responseSpace==='no'?0:Number(values.responseLines),
       matchingFormat:answers.alternatives.length&&type==='matching'?'sequence':undefined,
-      pairs,
+      matchingOverrides,matchingCorrect,generated,pairs,
       items:linesOf(values.sequence)}
   }
   function selectQuestionFields(form){
@@ -116,6 +120,17 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const values=Object.fromEntries(new FormData(form))
     const text=editorValues(form)
     const details=questionData(values,text)
+    const generated=details.generated
+    const matchingFields=form.querySelector('#matchingChoicesEditor')
+    matchingFields.hidden=!generated
+    for(const [i,field] of [...matchingFields.querySelectorAll('input')].entries()){
+      const suggestion=generated?.alternatives[i]
+      field.closest('label').hidden=!suggestion
+      field.placeholder=suggestion??''
+    }
+    const correct=form.elements.matchingCorrect
+    for(const option of correct.options)option.disabled=!!option.value&&!generated?.alternatives[letters.indexOf(option.value)]
+    correct.options[0].textContent=generated?.correct?'Automática ('+generated.correct+')':'Automática'
     form.querySelector('#questionPreview').innerHTML=questionBody({
       rich:'html',prompt:text.prompt,image:values.image.trim()||uploadedImage,imageAlt:values.imageAlt,
       ...details
@@ -208,7 +223,13 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         select('Deixar linhas para a resposta?','responseSpace',[['yes','Sim'],['no','Não']],initial?.lines===0?'no':'yes')+
         input('Quantidade de linhas','responseLines',initial?.lines||4,'number','required min="1" max="15"')+'</div>'+
       '<div data-type-fields="matching">'+area('Pares (um por linha, no formato termo | resposta)','pairs',initial?.pairs?.map(pair=>pair.join(' | ')).join('\n'))+
-        select('Forma de resposta','matchingMode',[['choice','Múltipla escolha (cartão-resposta)'],['manual','Ligação de pares (correção manual)']],initial?.type==='matching'&&!objective(initial)?'manual':'choice')+'</div>'+
+        select('Forma de resposta','matchingMode',[['choice','Múltipla escolha (cartão-resposta)'],['manual','Ligação de pares (correção manual)']],initial?.type==='matching'&&!objective(initial)?'manual':'choice')+
+        '<fieldset id="matchingChoicesEditor"><legend>Alternativas da associação</legend>'+
+        '<p class="muted">Edite uma sequência ou deixe o campo vazio para usar a sugestão. Exemplo: 2 – 3 – 1.</p>'+
+        '<div class="matching-answer-fields">'+Array.from(letters.slice(0,4),(letter,i)=>
+          input('Alternativa '+letter,'matchingAlt'+i,initial?.matchingOverrides?.[i],'text','maxlength="100"')).join('')+'</div>'+
+        select('Resposta correta','matchingCorrect',[['','Automática'],...choices().slice(0,4)],initial?.matchingCorrect??'')+
+        '</fieldset></div>'+
       '<div data-type-fields="ordering">'+area('Itens em ordem correta (um por linha)','sequence',initial?.items?.join('\n'))+'</div>'+
       '<div class="rich-editor"><div class="format-tools" role="toolbar" aria-label="Formatação">'+
       formatTools.map(([label,cmd,icon])=>button('<span class="format-icon" aria-hidden="true">'+icon+'</span>'+label,'formatQuestion','',cmd)).join('')+'</div>'+fields+'</div>'+
@@ -226,6 +247,16 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         const invalidChoice=type==='choice'&&(!alternatives[0]||!alternatives[1]||alternatives.some(a=>a.length>8000)||
           alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(correct)])
         const validItems=items=>items.length>=2&&items.length<=10&&new Set(items).size===items.length&&items.every(item=>item&&item.length<=240)
+        if(details.generated){
+          const normalized=alternatives.map(value=>value.trim().split(/[\s,–—-]+/).map(Number))
+          if(normalized.some(sequence=>sequence.length!==pairs.length||new Set(sequence).size!==pairs.length||
+            sequence.some(number=>!Number.isInteger(number)||number<1||number>pairs.length))||
+            new Set(normalized.map(sequence=>sequence.join(','))).size!==normalized.length){
+            notify('Use todos os números dos pares uma vez em cada alternativa. As sequências devem ser diferentes.')
+            return false
+          }
+          alternatives.splice(0,alternatives.length,...normalized.map(sequence=>sequence.join(' – ')))
+        }
         if(!prompt||prompt.length>20000||invalidChoice||
           (type==='open'&&(!Number.isInteger(lines)||lines<0||lines>15||reference.length>3000))||
           (type==='matching'&&(!pairs.every(pair=>pair.length===2)||!validItems(pairs.map(pair=>pair[0]))||!validItems(pairs.map(pair=>pair[1]))))||
@@ -241,7 +272,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         if(type==='open')Object.assign(next,{reference,lines})
         if(type==='matching'){
           next.pairs=pairs
-          if(details.matchingFormat)next.matchingFormat=details.matchingFormat
+          if(details.matchingFormat)Object.assign(next,{matchingFormat:details.matchingFormat,
+            matchingOverrides:details.matchingOverrides,matchingCorrect:details.matchingCorrect})
         }
         if(type==='ordering')next.items=items
         if(q)banks()[banks().indexOf(q)]=next
