@@ -359,12 +359,12 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       .filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+'</div></div>'
     const print=document.createElement('article')
     print.className='exam-paper'
-    const questionListClass=exam.printColumns==='2'?' class="exam-print-two-columns"':''
+    const questionListClass='exam-questions'+(exam.printColumns==='2'?' exam-print-two-columns':'')
     print.innerHTML='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'+details+
       (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Confira as respostas objetivas e as referências para correção manual.</p><ol>'+
         exam.questions.map(q=>'<li>'+(objective(q)?'<strong>'+esc(q.correct)+'</strong>':questionBody(q,true))+'</li>').join('')+'</ol>':
-      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol'+questionListClass+'>'+
-      exam.questions.map(q=>'<li><small>'+formatPoints(pointsOf(q))+' pts</small>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
+      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol class="'+questionListClass+'">'+
+      exam.questions.map(q=>'<li><small class="exam-question-points">'+formatPoints(pointsOf(q))+' pts</small>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
     if(rows.length&&(!teacher||teacher==='sheet')){
       const card=document.createElement('section')
       card.className='exam-answer-card'
@@ -379,6 +379,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     } else if(teacher===true){
       const image=new Image()
       image.alt='QR Code do gabarito'
+      image.className='exam-key-qr'
       try {
         image.src=await QRCode.toDataURL(encodeKey(exam),{width:420,errorCorrectionLevel:'M'})
         await image.decode()
