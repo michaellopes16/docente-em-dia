@@ -400,16 +400,20 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(!exam)return
     const rows=objectiveRows(exam.questions)
     const header=exam.header??{}
+    const date=header.date?.trim()
+    const dateBadge=date?'<time class="exam-date" datetime="'+esc(date)+'">Data: '+esc(date.split('-').reverse().join('/'))+'</time>':''
     const details='<div class="exam-header">'+logoMarkup(header.logo)+'<div>'+[header.institution,subject(exam.subject)?.name,header.teacher&&'Professor(a): '+header.teacher,
-      header.group&&'Turma: '+header.group,header.date&&'Data: '+header.date.split('-').reverse().join('/'),header.text]
-      .filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+'</div></div>'
+      header.group&&'Turma: '+header.group,header.text]
+      .filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+dateBadge+'</div></div>'
     const print=document.createElement('article')
     print.className='exam-paper'
     const questionListClass='exam-questions'+(exam.printColumns==='2'?' exam-print-two-columns':'')
-    print.innerHTML='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'+details+
+    const title='<p class="eyebrow">Docente em Dia · '+(teacher==='sheet'?'Cartão-resposta':teacher?'Gabarito do professor':'Avaliação')+'</p><h1>'+esc(exam.title)+'</h1>'
+    print.innerHTML=(teacher?title:'<div class="exam-print-heading"><div>'+title+'</div><div class="exam-grade-box">Nota</div></div>')+details+
       (teacher==='sheet'?'<p class="student-line">Estudante __________________________________</p><p>Preencha totalmente uma bolha por questão com caneta preta ou azul escura. Mantenha os quatro quadrados visíveis na foto.</p>':teacher?'<p>Confira as respostas objetivas e as referências para correção manual.</p><ol>'+
         exam.questions.map(q=>'<li>'+(objective(q)?'<strong>'+esc(q.correct)+'</strong>':questionBody(q,true))+'</li>').join('')+'</ol>':
-      '<p class="student-line">Estudante __________________________________  Data ____ / ____ / ______</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol class="'+questionListClass+'">'+
+      '<p class="student-line exam-student-fields"><span class="exam-student-name">Estudante<span></span></span>'+
+      (date?'':'<span class="exam-student-date">Data ____ / ____ / ______</span>')+'</p><p class="exam-instructions">'+esc(exam.instructions)+'</p><ol class="'+questionListClass+'">'+
       exam.questions.map(q=>'<li><small class="exam-question-points">'+formatPoints(pointsOf(q))+' pts</small>'+questionBody({...q,rich:q.rich??false},false)+'</li>').join('')+'</ol>')
     if(rows.length&&(!teacher||teacher==='sheet')){
       const card=document.createElement('section')
