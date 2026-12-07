@@ -265,28 +265,48 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         const details=questionData(values,text)
         const {type,alternatives,correct,pairs,items,reference,lines}=details
         const last=alternatives.findLastIndex(Boolean)
-        const invalidChoice=type==='choice'&&(!alternatives[0]||!alternatives[1]||alternatives.some(a=>a.length>8000)||
-          alternatives.slice(0,last+1).some(a=>!a)||!alternatives[letters.indexOf(correct)])
-        const validItems=items=>items.length>=2&&items.length<=10&&new Set(items).size===items.length&&items.every(item=>item&&item.length<=240)
+        const fail=message=>{notify(message);return false}
+        const validItems=entries=>entries.length>=2&&entries.length<=10&&
+          new Set(entries).size===entries.length&&entries.every(item=>item&&item.length<=240)
+        if(!prompt)return fail('Preencha o enunciado da questão.')
+        if(prompt.length>20000)return fail('Reduza o enunciado para até 20.000 caracteres.')
+        if(values.topic.trim().length>80)return fail('O assunto pode ter até 80 caracteres.')
+        if(type==='choice'){
+          if(!alternatives[0]||!alternatives[1])return fail('Preencha as alternativas A e B. Use “Editar campo” para alternar entre elas.')
+          const gap=alternatives.slice(0,last+1).findIndex(value=>!value)
+          if(gap!==-1)return fail('Preencha a alternativa '+letters[gap]+' ou remova as alternativas que vêm depois dela.')
+          const tooLong=alternatives.findIndex(value=>value.length>8000)
+          if(tooLong!==-1)return fail('Reduza a alternativa '+letters[tooLong]+' para até 8.000 caracteres.')
+          if(!alternatives[letters.indexOf(correct)])return fail('Em “Resposta correta”, selecione uma alternativa preenchida.')
+        }
+        if(type==='open'){
+          if(values.responseSpace!=='no'&&(!Number.isInteger(lines)||lines<1||lines>15)){
+            return fail('Informe uma quantidade inteira de linhas entre 1 e 15 ou selecione “Não”.')
+          }
+          if(reference.length>3000)return fail('Reduza a resposta esperada para até 3.000 caracteres.')
+        }
+        if(type==='matching'){
+          if(pairs.length<2||pairs.length>10)return fail('Informe de 2 a 10 pares, um por linha.')
+          const invalid=pairs.findIndex(pair=>pair.length!==2||pair.some(item=>!item))
+          if(invalid!==-1)return fail('Confira o par '+(invalid+1)+'. Use o formato “termo | resposta”.')
+          if(!validItems(pairs.map(pair=>pair[0]))||!validItems(pairs.map(pair=>pair[1]))){
+            return fail('Os termos e as respostas devem ser distintos em cada coluna e ter até 240 caracteres.')
+          }
+        }
+        if(type==='ordering'&&!validItems(items))return fail('Informe de 2 a 10 itens distintos, um por linha, com até 240 caracteres cada.')
         if(details.generated){
           const normalized=alternatives.map(value=>value.trim().split(/[\s,–—-]+/).map(Number))
-          if(normalized.some(sequence=>sequence.length!==pairs.length||new Set(sequence).size!==pairs.length||
-            sequence.some(number=>!Number.isInteger(number)||number<1||number>pairs.length))||
-            new Set(normalized.map(sequence=>sequence.join(','))).size!==normalized.length){
-            notify('Use todos os números dos pares uma vez em cada alternativa. As sequências devem ser diferentes.')
-            return false
+          const invalid=normalized.findIndex(sequence=>sequence.length!==pairs.length||new Set(sequence).size!==pairs.length||
+            sequence.some(number=>!Number.isInteger(number)||number<1||number>pairs.length))
+          if(invalid!==-1)return fail('Na alternativa '+letters[invalid]+', use cada número de 1 a '+pairs.length+' uma vez.')
+          if(new Set(normalized.map(sequence=>sequence.join(','))).size!==normalized.length){
+            return fail('Há alternativas com a mesma sequência. Edite as alternativas repetidas antes de salvar.')
           }
           alternatives.splice(0,alternatives.length,...normalized.map(sequence=>sequence.join(' – ')))
         }
-        if(!prompt||prompt.length>20000||invalidChoice||
-          (type==='open'&&(!Number.isInteger(lines)||lines<0||lines>15||reference.length>3000))||
-          (type==='matching'&&(!pairs.every(pair=>pair.length===2)||!validItems(pairs.map(pair=>pair[0]))||!validItems(pairs.map(pair=>pair[1]))))||
-          (type==='ordering'&&!validItems(items))){
-          notify('Confira o enunciado e as respostas. Associação e ordenação aceitam de 2 a 10 entradas distintas.')
-          return false
-        }
         const image=values.image.trim()||uploadedImage
-        if(image&&!validQuestionImage(image)){notify('Informe um link de imagem HTTPS válido.');return false}
+        if(image&&!validQuestionImage(image))return fail('Informe um link HTTPS válido para a imagem ou deixe o campo vazio.')
+        if(values.imageAlt.trim().length>240)return fail('A descrição da imagem pode ter até 240 caracteres.')
         const next={rich:'html',image,imageAlt:values.imageAlt.trim(),id:initial?.id??crypto.randomUUID(),subject:initial?.subject??subjectId,
           topic:values.topic.trim(),prompt,type}
         if(objective(details))Object.assign(next,{alternatives:alternatives.slice(0,last+1),correct})
