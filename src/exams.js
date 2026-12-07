@@ -15,10 +15,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
   const currentSubject=()=>subject(subjectId)??state().subjects[0]
   const choices=()=>Array.from(letters,l=>[l,l])
   let syncPending=false
-  function refreshQuestions(){
+  function refreshQuestions(includeDraft=true){
     const bank=new Map(banks().map(q=>[q.id,q]))
     for(const exam of exams())if(syncExamQuestions(exam,bank))syncPending=true
-    if(draft)syncExamQuestions(draft,bank)
+    if(includeDraft&&draft)syncExamQuestions(draft,bank)
   }
   function renderPage(){
     refreshQuestions()
@@ -299,7 +299,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         if(type==='ordering')next.items=items
         if(q)banks()[banks().indexOf(q)]=next
         else banks().push(next)
-        refreshQuestions()
+        refreshQuestions(false)
         syncPending=false
       },null,'','question-dialog')
     const form=document.querySelector('#editor')
