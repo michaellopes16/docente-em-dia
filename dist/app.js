@@ -379,6 +379,7 @@ function editor(title,fields,onSave,onDelete,extra='',layout='') {
   $('#dialogtitle').textContent=title
   $('#fields').innerHTML=fields
   const questionDialog=layout==='question-dialog'
+  $('#editor').noValidate=questionDialog
   $('#actions').innerHTML=(questionDialog?'<p id="questionSaveError" role="alert"></p>':'')+(onDelete?'<button type="button" id="remove" class="btn danger" aria-label="Excluir registro"><span class="action-icon" aria-hidden="true">−</span>Excluir</button>':'')+extra+'<button class="btn primary" type="submit"><span class="action-icon" aria-hidden="true">✓</span>Salvar</button>'
   $('#editor').onsubmit=async event=>{
     event.preventDefault()
@@ -394,9 +395,9 @@ function editor(title,fields,onSave,onDelete,extra='',layout='') {
     if(submit.disabled)return
     error.textContent=''
     const snapshot=structuredClone(data)
-    if(onSave(Object.fromEntries(new FormData(form)))===false)return
     submit.disabled=true
     try{
+      if(onSave(Object.fromEntries(new FormData(form)))===false)return
       if(await save()===false){
         data=snapshot
         if(!error.textContent)error.textContent='A questão não foi salva. Verifique seu acesso ou recarregue a página antes de tentar novamente.'
