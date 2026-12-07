@@ -49,7 +49,10 @@ const save = () => {
   localStorage.setItem('docente-em-dia-v1',JSON.stringify(data))
   return true
 }
-const notify = message => {const toast=$('#toast');toast.textContent=message;toast.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.display='none',3300)}
+const notify = message => {
+  const editorError=$('#dialog[open] #questionSaveError')
+  if(editorError){editorError.textContent=message;return}
+  const toast=$('#toast');toast.textContent=message;toast.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.display='none',3300)}
 const subject = key => data.subjects.find(s=>s.id===key)
 const byDate = items => [...items].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))
 const actionIcons={
@@ -375,13 +378,37 @@ function editor(title,fields,onSave,onDelete,extra='',layout='') {
   $('#dialog').className=layout
   $('#dialogtitle').textContent=title
   $('#fields').innerHTML=fields
-  $('#actions').innerHTML=(onDelete?'<button type="button" id="remove" class="btn danger" aria-label="Excluir registro"><span class="action-icon" aria-hidden="true">−</span>Excluir</button>':'')+extra+'<button class="btn primary" type="submit"><span class="action-icon" aria-hidden="true">✓</span>Salvar</button>'
-  $('#editor').onsubmit=event=>{
+  const questionDialog=layout==='question-dialog'
+  $('#actions').innerHTML=(questionDialog?'<p id="questionSaveError" role="alert"></p>':'')+(onDelete?'<button type="button" id="remove" class="btn danger" aria-label="Excluir registro"><span class="action-icon" aria-hidden="true">−</span>Excluir</button>':'')+extra+'<button class="btn primary" type="submit"><span class="action-icon" aria-hidden="true">✓</span>Salvar</button>'
+  $('#editor').onsubmit=async event=>{
     event.preventDefault()
-    const result=onSave(Object.fromEntries(new FormData(event.currentTarget)))
-    if(result===false)return
-    $('#dialog').close();save();render()
-    if(!account.enabled)notify('Alterações salvas.')
+    if(!questionDialog){
+      if(onSave(Object.fromEntries(new FormData(event.currentTarget)))===false)return
+      $('#dialog').close();save();render()
+      if(!account.enabled)notify('Alterações salvas.')
+      return
+    }
+    const form=event.currentTarget
+    const submit=$('#actions button[type=submit]')
+    const error=$('#questionSaveError')
+    if(submit.disabled)return
+    error.textContent=''
+    const snapshot=structuredClone(data)
+    if(onSave(Object.fromEntries(new FormData(form)))===false)return
+    submit.disabled=true
+    try{
+      if(await save()===false){
+        data=snapshot
+        if(!error.textContent)error.textContent='A questão não foi salva. Verifique seu acesso ou recarregue a página antes de tentar novamente.'
+        return
+      }
+      $('#dialog').close()
+      render()
+      notify('Questão salva.')
+    }catch{
+      data=snapshot
+      error.textContent='Não foi possível salvar a questão. Tente novamente.'
+    }finally{submit.disabled=false}
   }
   if(onDelete) $('#remove').onclick=()=>{if(confirm('Excluir este registro?')&&onDelete()!==false){$('#dialog').close();save();render();if(!account.enabled)notify('Registro excluído.')}}
   if(!$('#dialog').open) $('#dialog').showModal()
