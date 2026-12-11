@@ -77,32 +77,55 @@ export function readAnswerSheet(image,code,exams){
   const exam=current&&(payload(current,version)===code.data?current:old&&{...current,...old,manual:old.manual??[]})
   if(!exam)return {error:'Este cartão pertence a uma prova indisponível ou a uma versão anterior. Confira a prova antes de corrigir.'}
   const rows=objectiveRows(exam.questions)
-  const {qr,anchors,positions}=version===1?legacy:layout(rows,QRCode.create(code.data,{errorCorrectionLevel:'M'}).modules.size)
+  const {qr,anchors,positions,bubble}=version===1?legacy:layout(rows,QRCode.create(code.data,{errorCorrectionLevel:'M'}).modules.size)
   const project=projector(code.location,qr)
   if(!project)return {error:'Não foi possível alinhar o cartão-resposta.'}
-  function ink(x,y,radius){
-    let dark=0,total=0
+  function luminance(x,y){
+    const [px,py]=project(x,y).map(Math.round)
+    if(!(px>=0&&py>=0&&px<image.width&&py<image.height))return NaN
+    const offset=(py*image.width+px)*4
+    return image.data[offset]*.299+image.data[offset+1]*.587+image.data[offset+2]*.114
+  }
+  function disk(x,y,radius){
+    const samples=[]
     for(let dy=-radius;dy<=radius;dy+=2){
       for(let dx=-radius;dx<=radius;dx+=2){
-        if(dx*dx+dy*dy>radius*radius)continue
-        const [px,py]=project(x+dx,y+dy).map(Math.round)
-        if(!Number.isFinite(px)||!Number.isFinite(py)||px<0||py<0||px>=image.width||py>=image.height)return null
-        const offset=(py*image.width+px)*4
-        if(image.data[offset]*.299+image.data[offset+1]*.587+image.data[offset+2]*.114<135)dark++
-        total++
+        if(dx*dx+dy*dy<=radius*radius)samples.push(luminance(x+dx,y+dy))
       }
     }
-    return dark/total
+    return samples
   }
-  if(anchors.some(([x,y])=>(ink(x,y,4)??0)<.5)){
-    return {error:'Enquadre todo o cartão, incluindo os quatro quadrados pretos. Mantenha a folha plana e a câmera de frente.'}
+  function contrast(x,y,radius,backgroundRadius){
+    const core=disk(x,y,radius)
+    const paper=Array.from({length:12},(_,i)=>{
+      const angle=i*Math.PI/6
+      return luminance(x+backgroundRadius*Math.cos(angle),y+backgroundRadius*Math.sin(angle))
+    }).filter(Number.isFinite).sort((a,b)=>a-b)
+    if(core.some(value=>!Number.isFinite(value))||paper.length<5)return null
+    const background=paper[Math.floor(paper.length*.65)]
+    return core.filter(value=>background-value>=Math.max(18,background*.20)).length/core.length
   }
   const corners=anchors.map(([x,y])=>project(x,y))
-  const marks=rows.map(({q},i)=>{
-    const ratios=q.alternatives.map((_,j)=>ink(...positions(i,j),version===1?6:5))
-    const filled=ratios.map((level,j)=>level>=.65?letters[j]:'').filter(Boolean)
-    if(ratios.some(level=>level===null||(level>=.24&&level<.65))||filled.length>1)return '?'
-    return filled[0]??'-'
+  if(anchors.some(([x,y])=>(contrast(x,y,4,9)??0)<.65)){
+    return {error:'Mostre os quatro quadrados pretos e mantenha a folha plana.'}
+  }
+  const bubbles=[]
+  const marks=rows.map(({q,number},i)=>{
+    const options=q.alternatives.map((_,j)=>{
+      const [x,y]=positions(i,j)
+      const center=project(x,y)
+      const edge=project(x+bubble,y)
+      const radius=Math.hypot(edge[0]-center[0],edge[1]-center[1])
+      return {center,radius,letter:letters[j],number,ink:contrast(x,y,bubble-3,bubble+3)}
+    })
+    const filled=options.filter(option=>option.ink>=.57)
+    const uncertain=options.some(option=>option.ink===null||(option.ink>=.23&&option.ink<.57))
+    const mark=uncertain||filled.length>1?'?':filled[0]?.letter??'-'
+    for(const option of options){
+      const state=option.letter===mark?'marked':mark==='?'&&(option.ink===null||option.ink>=.23)?'uncertain':'empty'
+      bubbles.push({...option,state})
+    }
+    return mark
   })
-  return {exam,marks,rows,corners:[corners[0],corners[1],corners[3],corners[2]]}
+  return {exam,marks,rows,bubbles,corners:[corners[0],corners[1],corners[3],corners[2]]}
 }
