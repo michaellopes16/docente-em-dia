@@ -659,7 +659,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       if(request!==cameraRequest)return
       const guide='Mostre o QR e os quatro quadrados pretos. Mantenha a câmera de frente.'
       status.textContent=guide
-      let last=0, previous=null, stableSince=0, stableFrames=0
+      let last=0, previous=null, readings=[]
       const scan=time=>{
         if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)close();return}
         if(video.readyState>=2&&time-last>=175){
@@ -667,23 +667,36 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
           const result=readImage(video,1440,canvas)
           const corners=result?.corners
           const scale=corners&&Math.hypot(corners[0][0]-corners[1][0],corners[0][1]-corners[1][1])
-          const ready=scale>=result?.width*.20&&!result.bubbles?.some(bubble=>bubble.radius<3)
+          const ready=scale>0&&(result.bubbles?.length?
+            result.bubbles.every(bubble=>Number.isFinite(bubble.radius)&&bubble.radius>=2.5):
+            scale>=result.width*.12)
           let message=result?.error??(corners?'Aproxime um pouco a câmera.':guide)
           if(ready){
-            const signature=JSON.stringify([result.exam?.id,result.exam?.sheetVersion,result.marks,result.decoded])
-            const aligned=previous?.signature===signature&&corners.every(([x,y],i)=>
-              Math.hypot(x-previous.corners[i][0],y-previous.corners[i][1])<=result.width*.018)
-            if(!aligned){stableSince=time;stableFrames=0;previous={signature,corners}}
-            stableFrames++
+            const signature=JSON.stringify([result.exam?.id,result.exam?.sheetVersion,result.decoded])
+            const aligned=previous?.signature===signature&&time-previous.time<650&&corners.every(([x,y],i)=>
+              Math.hypot(x-previous.corners[i][0],y-previous.corners[i][1])<=result.width*.025)
+            if(!aligned)readings=[]
+            readings.push(result.marks??[])
+            previous={signature,corners,time}
             message='Cartão reconhecido. Segure firme para capturar.'
-          }else{previous=null;stableFrames=0}
+          }
           overlay.setAttribute('viewBox','0 0 '+canvas.width+' '+canvas.height)
           overlay.innerHTML=corners?'<polygon points="'+corners.map(point=>point.join(',')).join(' ')+'"/>'+
             (result.bubbles??[]).map(({center:[x,y],radius,state})=>
               '<circle class="bubble-'+state+'" cx="'+x+'" cy="'+y+'" r="'+radius+'"/>').join(''):''
           dialog.classList.toggle('scan-ready',!!ready)
           if(status.textContent!==message)status.textContent=message
-          if(ready&&stableFrames>=3&&time-stableSince>=400){accept(result,render);return}
+          if(ready&&readings.length>=2){
+            const agrees=readings[0].every((mark,i)=>mark===readings[1][i])
+            if(agrees||readings.length===3){
+              if(result.marks)result.marks=result.marks.map((_,i)=>{
+                const [a,b,c]=readings.map(marks=>marks[i])
+                return a===b||a===c?a:b===c?b:'?'
+              })
+              accept(result,render)
+              return
+            }
+          }
         }
         frame=requestAnimationFrame(scan)
       }
