@@ -484,15 +484,15 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     window.addEventListener('afterprint',clean,{once:true})
     window.print()
   }
-  let captured=null, manualScores={}
+  let manualScores={}
   function scanner(){
-    if(captured)return '<section class="panel scanner"><h2>Revise a captura</h2><p>Confira se o cartão está nítido e completo.</p><img class="scan-preview" id="capturedPhoto" alt="Foto capturada do cartão-resposta"><div class="tools">'+
-      button('Usar foto','confirmCapture','primary')+button('Capturar novamente','retakeScan')+'</div></section>'
     if(!key)return '<section class="panel scanner"><h2>Corrigir cartão-resposta</h2><p>Use a câmera ou envie uma foto do cartão inteiro, com os quatro quadrados visíveis. Você também pode ler o QR do gabarito do professor para corrigir manualmente.</p><div class="tools">'+
       button('Abrir câmera','scanCamera','primary')+'<label class="btn file-button">Enviar foto<input id="scanFile" type="file" accept="image/*"></label></div>'+
-      '<div id="scanCameraView" class="scan-camera-view" hidden><video id="examVideo" playsinline muted></video>'+
-      '<svg id="scanOverlay" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="8,13 92,13 92,87 8,87"/></svg></div>'+
-      '<div id="scanCaptureControls" class="tools" hidden><button type="button" id="scanCapture" class="btn primary" data-action="captureScan" disabled>Capturar foto</button></div>'+
+      '<dialog id="scanDialog" aria-labelledby="scanTitle"><div class="scan-camera-full">'+
+      '<header><h2 id="scanTitle">Ler cartão-resposta</h2><button type="button" id="scanCancel" class="btn">Cancelar</button></header>'+
+      '<div id="scanCameraView" class="scan-camera-view"><video id="examVideo" playsinline muted></video>'+
+      '<svg id="scanOverlay" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg></div>'+
+      '<footer><p id="scanLiveStatus" role="status"></p></footer></div></dialog>'+
       '<p id="scanStatus" role="status"></p></section>'
     return '<section class="panel scanner scan-result"><div class="scan-result-header"><h2>'+esc(key.title)+'</h2>'+
       '<details class="scan-help"><summary aria-label="Como revisar a correção">ⓘ</summary><p>Confira as respostas lidas. Use <strong>-</strong> para questão em branco e <strong>?</strong> para marcação duvidosa. Confirme os pontos das questões manuais antes de lançar a nota. A planilha usa a escala de 0 a 10.</p></details></div>'+
@@ -590,9 +590,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     cancelAnimationFrame(frame)
     camera?.getTracks().forEach(track=>track.stop())
     camera=null
+    const dialog=document.querySelector('#scanDialog')
+    if(dialog?.open)dialog.close()
   }
-  function readImage(image,limit=1800){
-    const canvas=document.createElement('canvas')
+  function readImage(image,limit=1800,canvas=document.createElement('canvas')){
     const scale=Math.min(1,limit/Math.max(image.videoWidth??image.width,image.videoHeight??image.height))
     canvas.width=Math.max(1,(image.videoWidth??image.width)*scale)
     canvas.height=Math.max(1,(image.videoHeight??image.height)*scale)
@@ -606,7 +607,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       return {...result,canvas,width:canvas.width,height:canvas.height}
     }
     const decoded=decodeKey(code.data)
-    return decoded?{decoded,canvas,width:canvas.width,height:canvas.height}:null
+    return decoded?{decoded,width:canvas.width,height:canvas.height,corners:[code.location.topLeftCorner,code.location.topRightCorner,code.location.bottomRightCorner,code.location.bottomLeftCorner].map(({x,y})=>[x,y])}:null
   }
   function accept(result,render){
     if(!result||result.error)return false
@@ -618,77 +619,84 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     render()
     return true
   }
-  const ready=result=>result&&!result.error
-  function cameraFeedback(result){
-    const view=document.querySelector('#scanCameraView')
-    const capture=document.querySelector('#scanCapture')
-    const status=document.querySelector('#scanStatus')
-    const polygon=document.querySelector('#scanOverlay polygon')
-    const ok=!!ready(result)
-    capture.disabled=!ok
-    view.classList.toggle('scan-ready',ok)
-    polygon.setAttribute('points',ok&&result.corners?result.corners.map(([x,y])=>
-      (100*x/result.width).toFixed(2)+','+(100*y/result.height).toFixed(2)).join(' '):'8,13 92,13 92,87 8,87')
-    const message=ok?'Enquadramento reconhecido. Toque em Capturar foto.':
-      result?.error??'Mostre o QR e os quatro marcadores. Mantenha a câmera de frente.'
-    if(status.textContent!==message)status.textContent=message
-  }
-  function captureScan(render){
+  async function startCamera(render){
+    const dialog=document.querySelector('#scanDialog')
     const video=document.querySelector('#examVideo')
-    if(!camera||video.readyState<2)return
-    const result=readImage(video)
-    if(!ready(result)){cameraFeedback(result);return}
-    captured={result,photo:result.canvas.toDataURL('image/jpeg',.82)}
-    stopCamera()
-    render()
-  }
-  async function startCamera(){
-    const video=document.querySelector('#examVideo')
-    const view=document.querySelector('#scanCameraView')
-    const controls=document.querySelector('#scanCaptureControls')
-    const status=document.querySelector('#scanStatus')
-    if(camera){
+    const overlay=document.querySelector('#scanOverlay')
+    const status=document.querySelector('#scanLiveStatus')
+    const pageStatus=document.querySelector('#scanStatus')
+    const cancel=document.querySelector('#scanCancel')
+    const canvas=document.createElement('canvas')
+    const request=++cameraRequest
+    const close=()=>{
       stopCamera()
       video.srcObject=null
-      view.hidden=true
-      controls.hidden=true
-      status.textContent='Câmera fechada.'
-      return
     }
-    const request=++cameraRequest
+    cancel.onclick=close
+    dialog.oncancel=event=>{event.preventDefault();close()}
+    dialog.showModal()
+    overlay.replaceChildren()
+    status.textContent='Abrindo a câmera…'
+    pageStatus.textContent=''
     try {
-      status.textContent='Solicitando acesso à câmera…'
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}},audio:false})
-      if(request!==cameraRequest||!video.isConnected){stream.getTracks().forEach(t=>t.stop());return}
+      const stream=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false
+      })
+      if(request!==cameraRequest||!video.isConnected){stream.getTracks().forEach(track=>track.stop());return}
       camera=stream
+      const [track]=stream.getVideoTracks()
+      if(track.getCapabilities?.().focusMode?.includes('continuous')){
+        void track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
+      }
+      track.addEventListener('ended',()=>{
+        if(request===cameraRequest){
+          close()
+          pageStatus.textContent='A câmera foi interrompida. Abra novamente ou envie uma foto.'
+        }
+      })
       video.srcObject=stream
       await video.play()
       if(request!==cameraRequest)return
-      view.hidden=false
-      controls.hidden=false
-      cameraFeedback(null)
-      let last=0
+      const guide='Mostre o QR e os quatro quadrados pretos. Mantenha a câmera de frente.'
+      status.textContent=guide
+      let last=0, previous=null, stableSince=0, stableFrames=0
       const scan=time=>{
-        if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)stopCamera();return}
-        if(video.readyState>=2&&time-last>250){
+        if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)close();return}
+        if(video.readyState>=2&&time-last>=175){
           last=time
-          cameraFeedback(readImage(video,1000))
+          const result=readImage(video,1440,canvas)
+          const corners=result?.corners
+          const scale=corners&&Math.hypot(corners[0][0]-corners[1][0],corners[0][1]-corners[1][1])
+          const ready=scale>=result?.width*.20&&!result.bubbles?.some(bubble=>bubble.radius<3)
+          let message=result?.error??(corners?'Aproxime um pouco a câmera.':guide)
+          if(ready){
+            const signature=JSON.stringify([result.exam?.id,result.exam?.sheetVersion,result.marks,result.decoded])
+            const aligned=previous?.signature===signature&&corners.every(([x,y],i)=>
+              Math.hypot(x-previous.corners[i][0],y-previous.corners[i][1])<=result.width*.018)
+            if(!aligned){stableSince=time;stableFrames=0;previous={signature,corners}}
+            stableFrames++
+            message='Cartão reconhecido. Segure firme para capturar.'
+          }else{previous=null;stableFrames=0}
+          overlay.setAttribute('viewBox','0 0 '+canvas.width+' '+canvas.height)
+          overlay.innerHTML=corners?'<polygon points="'+corners.map(point=>point.join(',')).join(' ')+'"/>'+
+            (result.bubbles??[]).map(({center:[x,y],radius,state})=>
+              '<circle class="bubble-'+state+'" cx="'+x+'" cy="'+y+'" r="'+radius+'"/>').join(''):''
+          dialog.classList.toggle('scan-ready',!!ready)
+          if(status.textContent!==message)status.textContent=message
+          if(ready&&stableFrames>=3&&time-stableSince>=400){accept(result,render);return}
         }
         frame=requestAnimationFrame(scan)
       }
       frame=requestAnimationFrame(scan)
     } catch {
       if(request!==cameraRequest)return
-      stopCamera()
-      view.hidden=true
-      controls.hidden=true
-      status.textContent='Câmera indisponível. Você pode enviar uma foto do cartão.'
+      close()
+      pageStatus.textContent='Câmera indisponível. Você pode enviar uma foto do cartão.'
     }
   }
   return {
     renderPage,
     afterRender(save,render){
-      if(tab==='scan'&&captured&&document.querySelector('#capturedPhoto'))document.querySelector('#capturedPhoto').src=captured.photo
       if(syncPending){syncPending=false;save()}
       if(tab==='scan'&&key&&document.querySelector('#scoreTable'))bindGradeForm(save)
       const form=document.querySelector('#examBuilder')
@@ -721,10 +729,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       }
     },
     stopCamera,
-    reset(){stopCamera();captured=null;subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
+    reset(){stopCamera();subjectId='';tab='bank';key=null;answers=[];draft=null;drag=null;formatRange=null;uploadedImage=''},
     actions:(render,persist)=>({
       questionView:viewQuestion,
-      examTab:id=>{stopCamera();captured=null;tab=id;render()},
+      examTab:id=>{stopCamera();tab=id;render()},
       examVariant:id=>{
         const original=exams().find(e=>e.id===id)
         if(!original)return
@@ -785,10 +793,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         manualScores[number]=field.valueAsNumber
         renderScore()
       },
-      resetScan:()=>{key=null;answers=[];render()},scanCamera:startCamera,
-      captureScan:()=>captureScan(render),
-      confirmCapture:()=>{if(!captured)return;const {result}=captured;captured=null;accept(result,render)},
-      retakeScan:()=>{captured=null;render();void startCamera()}
+      resetScan:()=>{key=null;answers=[];render()},scanCamera:()=>startCamera(render),
     }),
     async change(target,render){
       if(target.name==='questionType'&&target.form?.id==='editor'){
@@ -854,8 +859,6 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       if(target.id!=='scanFile'||!target.files[0])return
       stopCamera()
       const status=document.querySelector('#scanStatus')
-      document.querySelector('#scanCameraView').hidden=true
-      document.querySelector('#scanCaptureControls').hidden=true
       try {
         const image=await createImageBitmap(target.files[0])
         try {
