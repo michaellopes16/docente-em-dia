@@ -256,3 +256,7 @@ dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
 #scanOverlay .bubble-empty{stroke:#f2fbff;opacity:.65}
 #scanOverlay .bubble-marked{stroke:#7cf2a3;fill:#42d68166}
 #scanOverlay .bubble-uncertain{stroke:#ffdb75;fill:#ffcf5573}
+
+#scanDialog.scan-captured #scanOverlay{box-shadow:inset 0 0 0 4px #7cf2a3}
+#scanDialog.scan-captured #scanLiveStatus{display:inline-flex;align-items:center;gap:.55rem;padding:.5rem .85rem;border-radius:.7rem;background:#cbf7d8;color:#103b24;font-weight:700}
+#scanDialog.scan-captured #scanLiveStatus::before{content:'✓' / '';font-size:1.2em}
