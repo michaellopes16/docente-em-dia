@@ -534,7 +534,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       const result=gradeExam(key,answers,manualScores)
       const activity=sheet()?.activities.find(item=>item.id===activityField.value)
       const student=sheet()?.students.find(item=>item.id===studentField.value)
-      if(!result.complete||!result.maximum||!activity||!student)return
+      if(!result.complete){
+        status.textContent='Confira as respostas pendentes e confirme os pontos manuais antes de lançar a nota.'
+        return
+      }
+      if(!result.maximum||!activity||!student)return
       const grade=Math.round(result.earned/result.maximum*1000)/100
       const grades=student.grades??={}
       const previous=grades[activity.id]
@@ -576,7 +580,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     document.querySelector('#scoreSummary').textContent=(complete?'Nota final · ':'Nota provisória · ')+formatPoints(earned)+' / '+formatPoints(maximum)+' pts'
     const notes=[total+' de '+rows.length+' corretas']
     if(blank)notes.push(blank+' em branco')
-    if(pending.length)notes.push('Marcação não identificada: '+pending.join(', '))
+    if(pending.length)notes.push('Revise as marcações das questões '+pending.join(', ')+' antes de lançar a nota.')
     if(missing)notes.push(missing+' sem resposta informada')
     if(manualPending.length)notes.push(manualPending.length+' a confirmar')
     document.querySelector('#scorePending').textContent=notes.join(' · ')
@@ -699,7 +703,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
           result.marks?'Cartão capturado. Abrindo a pontuação…':'QR lido. Abrindo a correção…'
         returnTimer=setTimeout(()=>{
           if(request===cameraRequest&&dialog.open&&video.isConnected)accept(result,render)
-        },1000)
+        },650)
       }
       let last=0
       const scan=time=>{
@@ -717,7 +721,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
             if(!candidate||signature===candidate.signature){
               if(!candidate){
                 candidate={signature,readings:[]}
-                captureTimer=setTimeout(finishCapture,420)
+                captureTimer=setTimeout(finishCapture,210)
               }
               candidate.result=result
               candidate.readings.push(result.marks??[])
