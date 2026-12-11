@@ -78,7 +78,7 @@ export function readAnswerSheet(image,code,exams){
   if(!exam)return {error:'Este cartão pertence a uma prova indisponível ou a uma versão anterior. Confira a prova antes de corrigir.'}
   const rows=objectiveRows(exam.questions)
   const {qr,anchors,positions,bubble}=version===1?legacy:layout(rows,QRCode.create(code.data,{errorCorrectionLevel:'M'}).modules.size)
-  const project=projector(code.location,qr)
+  let project=projector(code.location,qr)
   if(!project)return {error:'Não foi possível alinhar o cartão-resposta.'}
   function luminance(x,y){
     const [px,py]=project(x,y).map(Math.round)
@@ -105,10 +105,32 @@ export function readAnswerSheet(image,code,exams){
     const background=paper[Math.floor(paper.length*.65)]
     return core.filter(value=>background-value>=Math.max(18,background*.20)).length/core.length
   }
-  const corners=anchors.map(([x,y])=>project(x,y))
-  if(anchors.some(([x,y])=>(contrast(x,y,4,9)??0)<.65)){
+  // The QR provides a coarse projection. Refine it with the printed squares
+  // so small errors at the QR do not move the sampling area off distant bubbles.
+  function findAnchor(x,y){
+    const offsets=[0,-3,3,-6,6,-9,9,-12,12,-15,15]
+    let best=null
+    for(const dx of offsets){
+      for(const dy of offsets){
+        const fill=contrast(x+dx,y+dy,4,9)??0
+        if(fill<.8)continue
+        const edge=contrast(x+dx,y+dy,6,10)??0
+        const score=fill+edge*.35-Math.hypot(dx,dy)*.012
+        if(!best||score>best.score)best={x:x+dx,y:y+dy,score}
+      }
+    }
+    return best?project(best.x,best.y):null
+  }
+  const corners=anchors.map(([x,y])=>findAnchor(x,y))
+  if(corners.some(point=>!point)){
     return {error:'Mostre os quatro quadrados pretos e mantenha a folha plana.'}
   }
+  const [topLeftCorner,topRightCorner,bottomLeftCorner,bottomRightCorner]=corners.map(([x,y])=>({x,y}))
+  const [left,top]=anchors[0]
+  const [right,bottom]=anchors[3]
+  const align=projector({topLeftCorner,topRightCorner,bottomRightCorner,bottomLeftCorner},{x:0,y:0,size:1})
+  if(!align)return {error:'Não foi possível alinhar o cartão-resposta.'}
+  project=(x,y)=>align((x-left)/(right-left),(y-top)/(bottom-top))
   const bubbles=[]
   const marks=rows.map(({q,number},i)=>{
     const options=q.alternatives.map((_,j)=>{
