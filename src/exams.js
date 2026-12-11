@@ -491,6 +491,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       '<dialog id="scanDialog" aria-labelledby="scanTitle"><div class="scan-camera-full">'+
       '<header><h2 id="scanTitle">Ler cartão-resposta</h2><button type="button" id="scanCancel" class="btn">Cancelar</button></header>'+
       '<div id="scanCameraView" class="scan-camera-view"><video id="examVideo" playsinline muted></video>'+
+      '<canvas id="scanSnapshot" aria-label="Imagem do cartão-resposta capturado" role="img" hidden></canvas>'+
       '<svg id="scanOverlay" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg></div>'+
       '<footer><p id="scanLiveStatus" role="status"></p></footer></div></dialog>'+
       '<p id="scanStatus" role="status"></p></section>'
@@ -623,12 +624,16 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const dialog=document.querySelector('#scanDialog')
     const video=document.querySelector('#examVideo')
     const overlay=document.querySelector('#scanOverlay')
+    const snapshot=document.querySelector('#scanSnapshot')
     const status=document.querySelector('#scanLiveStatus')
     const pageStatus=document.querySelector('#scanStatus')
     const cancel=document.querySelector('#scanCancel')
     const canvas=document.createElement('canvas')
     const request=++cameraRequest
+    let captureTimer,returnTimer,candidate=null
     const close=()=>{
+      clearTimeout(captureTimer)
+      clearTimeout(returnTimer)
       stopCamera()
       video.srcObject=null
     }
@@ -637,6 +642,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     dialog.classList.remove('scan-ready','scan-captured')
     dialog.showModal()
     overlay.replaceChildren()
+    snapshot.hidden=true
     status.textContent='Abrindo a câmera…'
     pageStatus.textContent=''
     try {
@@ -650,7 +656,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         void track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
       }
       track.addEventListener('ended',()=>{
-        if(request===cameraRequest){
+        if(request===cameraRequest&&!dialog.classList.contains('scan-captured')){
+          if(candidate){finishCapture();return}
           close()
           pageStatus.textContent='A câmera foi interrompida. Abra novamente ou envie uma foto.'
         }
@@ -661,7 +668,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       function drawOverlay(result,marks){
         const corners=result?.corners
         const markByNumber=new Map(marks&&result.rows?.map(({number},i)=>[number,marks[i]]))
-        overlay.setAttribute('viewBox','0 0 '+canvas.width+' '+canvas.height)
+        overlay.setAttribute('viewBox',result?.corners?'0 0 '+result.width+' '+result.height:'0 0 1 1')
         overlay.innerHTML=corners?'<polygon points="'+corners.map(point=>point.join(',')).join(' ')+'"/>'+
           (result.bubbles??[]).map(({center:[x,y],radius,state,letter,number})=>{
             const mark=markByNumber.get(number)
@@ -671,7 +678,30 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       }
       const guide='Mostre o QR e os quatro quadrados pretos. Mantenha a câmera de frente.'
       status.textContent=guide
-      let last=0, previous=null, readings=[]
+      function finishCapture(){
+        if(request!==cameraRequest||!dialog.open||!video.isConnected)return
+        clearTimeout(captureTimer)
+        cancelAnimationFrame(frame)
+        const {result,readings}=candidate
+        if(result.marks&&readings.length>1){
+          result.marks=result.marks.map((_,i)=>{
+            const [a,b,c]=readings.map(marks=>marks[i])
+            return a===b||a===c?a:b===c?b:'?'
+          })
+        }
+        drawOverlay(result,result.marks)
+        snapshot.hidden=false
+        dialog.classList.add('scan-captured')
+        video.pause()
+        stream.getTracks().forEach(track=>track.stop())
+        status.textContent=result.marks?.includes('?')?
+          'Cartão capturado. Confira as marcações duvidosas no resultado.':
+          result.marks?'Cartão capturado. Abrindo a pontuação…':'QR lido. Abrindo a correção…'
+        returnTimer=setTimeout(()=>{
+          if(request===cameraRequest&&dialog.open&&video.isConnected)accept(result,render)
+        },1000)
+      }
+      let last=0
       const scan=time=>{
         if(!video.isConnected||request!==cameraRequest){if(request===cameraRequest)close();return}
         if(video.readyState>=2&&time-last>=175){
@@ -682,38 +712,30 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
           const ready=scale>0&&(result.bubbles?.length?
             result.bubbles.every(bubble=>Number.isFinite(bubble.radius)&&bubble.radius>=2.5):
             scale>=result.width*.12)
-          let message=result?.error??(corners?'Aproxime um pouco a câmera.':guide)
           if(ready){
             const signature=JSON.stringify([result.exam?.id,result.exam?.sheetVersion,result.decoded])
-            const aligned=previous?.signature===signature&&time-previous.time<650&&corners.every(([x,y],i)=>
-              Math.hypot(x-previous.corners[i][0],y-previous.corners[i][1])<=result.width*.025)
-            if(!aligned)readings=[]
-            readings.push(result.marks??[])
-            previous={signature,corners,time}
-            message='Cartão reconhecido. Segure firme para capturar.'
-          }
-          drawOverlay(result)
-          dialog.classList.toggle('scan-ready',!!ready)
-          if(status.textContent!==message)status.textContent=message
-          if(ready&&readings.length>=2){
-            const agrees=readings[0].every((mark,i)=>mark===readings[1][i])
-            if(agrees||readings.length===3){
-              if(result.marks)result.marks=result.marks.map((_,i)=>{
-                const [a,b,c]=readings.map(marks=>marks[i])
-                return a===b||a===c?a:b===c?b:'?'
-              })
-              drawOverlay(result,result.marks)
-              video.pause()
-              dialog.classList.add('scan-captured')
-              status.textContent=result.marks?.includes('?')?
-                'Cartão capturado. Confira as marcações duvidosas no resultado.':
-                result.marks?'Cartão capturado. Abrindo a pontuação…':'QR lido. Abrindo a correção…'
-              setTimeout(()=>{
-                if(request===cameraRequest&&dialog.open&&video.isConnected)accept(result,render)
-              },700)
-              return
+            if(!candidate||signature===candidate.signature){
+              if(!candidate){
+                candidate={signature,readings:[]}
+                captureTimer=setTimeout(finishCapture,420)
+              }
+              candidate.result=result
+              candidate.readings.push(result.marks??[])
+              snapshot.width=canvas.width
+              snapshot.height=canvas.height
+              snapshot.getContext('2d').drawImage(canvas,0,0)
+              const [first,second]=candidate.readings
+              if((second&&first.every((mark,i)=>mark===second[i]))||candidate.readings.length===3){
+                finishCapture()
+                return
+              }
             }
           }
+          drawOverlay(result)
+          dialog.classList.toggle('scan-ready',!!ready||!!candidate)
+          const message=candidate?'Cartão reconhecido. Capturando…':
+            result?.error??(corners?'Aproxime um pouco a câmera.':guide)
+          if(status.textContent!==message)status.textContent=message
         }
         frame=requestAnimationFrame(scan)
       }
