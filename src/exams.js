@@ -703,7 +703,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
           result.marks?'Cartão capturado. Abrindo a pontuação…':'QR lido. Abrindo a correção…'
         returnTimer=setTimeout(()=>{
           if(request===cameraRequest&&dialog.open&&video.isConnected)accept(result,render)
-        },1100)
+        },3000)
       }
       let last=0
       const scan=time=>{
