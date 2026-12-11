@@ -241,3 +241,18 @@ dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
 
 #questionSaveError { flex: 1 0 100%; margin: 0; color: #9b2525; font-weight: 600; }
 #questionSaveError:empty { display: none; }
+
+#scanDialog{position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#0b1713;color:white}
+.scan-camera-full{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.scan-camera-full header,.scan-camera-full footer{position:relative;z-index:1;padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
+.scan-camera-full header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:max(12px,env(safe-area-inset-top))}
+.scan-camera-full footer{padding-bottom:max(12px,env(safe-area-inset-bottom));min-height:4.5rem;text-align:center}
+.scan-camera-full h2,.scan-camera-full p{margin:0}
+#scanCameraView{width:100%;margin:0;border:0;border-radius:0;aspect-ratio:auto;min-height:0;height:100%}
+#scanCameraView video,#scanOverlay{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+#scanOverlay polygon,#scanOverlay circle{vector-effect:non-scaling-stroke;stroke-width:2;fill:none}
+#scanOverlay polygon{stroke:#fbd475}
+#scanDialog.scan-ready polygon{stroke:#7cf2a3}
+#scanOverlay .bubble-empty{stroke:#f2fbff;opacity:.65}
+#scanOverlay .bubble-marked{stroke:#7cf2a3;fill:#42d68166}
+#scanOverlay .bubble-uncertain{stroke:#ffdb75;fill:#ffcf5573}
