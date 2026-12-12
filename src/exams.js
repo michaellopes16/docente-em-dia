@@ -201,10 +201,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     if(Object.values(editorValues(form)).some(Boolean)&&!window.confirm('Substituir o enunciado, as alternativas e a resposta correta pelo conteúdo gerado?'))return
     const before=current()
     trigger.disabled=true
-    status.textContent='Verificando IA local…'
+    status.textContent='Gerando questão…'
     try{
       const result=await generateQuestion({assunto:topic,dificuldade:form.elements.difficulty.value,
-        disciplina:subject(subjectId)?.name,turma:subject(subjectId)?.group},{status:message=>status.textContent=message})
+        disciplina:subject(subjectId)?.name})
       if(!status.isConnected||!form.closest('dialog')?.open)return
       if(current()!==before){
         status.textContent='Os campos mudaram durante a geração. Gere novamente para preencher a questão.'
@@ -219,7 +219,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       previewQuestion(form)
       status.textContent='Questão preenchida. Revise antes de salvar.'
     }catch(error){
-      status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar a questão neste navegador.')+' Você pode preencher os campos manualmente.'
+      status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar a questão.')+' Você pode preencher os campos manualmente.'
     }finally{trigger.disabled=false}
   }
   function editQuestion(id){
