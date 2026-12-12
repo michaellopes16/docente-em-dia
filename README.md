@@ -108,7 +108,7 @@ Em **Administração → Links de pagamento**, salve uma URL HTTPS para cada pla
 
 A IA gera ideias para aulas e rascunhos de múltipla escolha em **Provas → Banco de questões → Gerar questão com IA**. O professor revisa antes de salvar. A aplicação usa GPT-OSS 20B via GroqCloud no servidor, com sessão ativa e limite por conta. Os prompts incluem assunto, disciplina e, conforme o recurso, dificuldade ou objetivos da aula. Evite incluir dados de estudantes nesses campos.
 
-Crie uma chave no [painel do GroqCloud](https://console.groq.com/keys) e configure `DOCENTE_GROQ_API_KEY` nas variáveis de ambiente do servidor. Na Vercel, configure no ambiente Preview para validar. Na Netlify, configure no ambiente de Functions do deploy correspondente. Após a configuração, faça um novo deploy. A chave permanece no servidor e o limite gratuito depende da organização no GroqCloud.
+Crie uma chave no [painel do GroqCloud](https://console.groq.com/keys) e configure `DOCENTE_GROQ_API_KEY` nas variáveis de ambiente do servidor. Na Vercel, configure no ambiente Preview para validar. Na Netlify, configure a mesma chave separadamente, com escopo **Functions** e contexto **Production** para o site em produção. Após a configuração, faça um novo deploy. A chave permanece no servidor e o limite gratuito depende da organização no GroqCloud.
 
 ## Android e Google Play
 
