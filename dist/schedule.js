@@ -29,17 +29,18 @@ export function calculateGrade(sheet, grades) {
     const grade=Number(value)
     if(!Number.isFinite(grade))return []
     const factor=Number(weight)
-    return [{grade,weight:Number.isFinite(factor)&&factor>0?factor:1}]
+    return [{grade:Math.max(0,Math.min(10,grade)),weight:Number.isFinite(factor)&&factor>0?Math.min(1000,factor):1}]
   })
   if(!entries.length)return ''
   const weighted=gradeCalculations[mode].weighted
   const sum=entries.reduce((total,{grade,weight})=>total+grade*(weighted?weight:1),0)
+  const format=value=>Math.min(10,value).toFixed(2)
   switch(mode){
-    case 'weightedAverage': return (sum/entries.reduce((total,{weight})=>total+weight,0)).toFixed(2)
-    case 'average': return (sum/entries.length).toFixed(2)
-    case 'highest': return Math.max(...entries.map(({grade})=>grade)).toFixed(2)
-    case 'lowest': return Math.min(...entries.map(({grade})=>grade)).toFixed(2)
-    default: return sum.toFixed(2)
+    case 'weightedAverage': return format(sum/entries.reduce((total,{weight})=>total+weight,0))
+    case 'average': return format(sum/entries.length)
+    case 'highest': return format(Math.max(...entries.map(({grade})=>grade)))
+    case 'lowest': return format(Math.min(...entries.map(({grade})=>grade)))
+    default: return format(sum)
   }
 }
 
