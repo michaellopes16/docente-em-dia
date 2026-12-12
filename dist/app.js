@@ -5,7 +5,7 @@ import {localPrompt} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
 import {createExams,formatLessonIdeas} from './exams.js'
 import {createAccount} from './account.js'
-import {moveLesson,average} from './schedule.js'
+import {moveLesson,gradeCalculations,gradeCalculation,calculateGrade} from './schedule.js'
 
 const $ = selector => document.querySelector(selector)
 const id = () => crypto.randomUUID()
@@ -58,7 +58,7 @@ const byDate = items => [...items].sort((a,b)=>a.date.localeCompare(b.date)||a.i
 const actionIcons={
   questionAI:'✦',fillQuestionAI:'✦',generateIdeas:'✦',questionEdit:'✎',examEdit:'✎',editLesson:'✎',
   examPrint:'▤',examKey:'✓',examSheet:'▦',scanCamera:'◎',resetScan:'↻',examVariant:'⇄',
-  newLesson:'＋',boardLesson:'＋',newSubject:'＋',newRecord:'＋',newActivity:'＋',newStudent:'＋',
+  configureGrades:'⚙',newLesson:'＋',boardLesson:'＋',newSubject:'＋',newRecord:'＋',newActivity:'＋',newStudent:'＋',
   subjectAgenda:'▦',addExamQuestion:'＋',removeExamQuestion:'−',removeExam:'−',closeBuilder:'×',
   move:'↕',csv:'↓',importStudents:'↑',confirmManualScore:'✓',reloadAdmin:'↻',copyIssued:'▣',removeQuestionImage:'−'
 }
@@ -230,14 +230,17 @@ function records(route) {
   return heading('Acompanhamento',c.title,c.desc,button('+ Adicionar','newRecord','primary'))+'<div class="grid">'+(data[c.key].map(x=>'<article class="listcard"><div class="sectionhead"><h2>'+esc(x.title)+'</h2>'+tag(x.status)+'</div><p>'+esc(x.person)+'</p>'+ (x.deadline?'<small>Prazo · '+fmt(x.deadline,{dateStyle:'short'})+'</small>':'')+'<p>'+esc(x.notes)+'</p>'+button('Editar','editRecord','',x.id)+'</article>').join('')||empty('Adicione o primeiro registro.'))+'</div>'
 }
 const getSheet = () => data.sheets[sheetSubject] ??= {activities:[],students:[]}
+const gradeDisplay=(sheet,grades)=>calculateGrade(sheet,grades).replace('.',',')
+const activityHeading=(activity,calculation)=>activity.title+(calculation.weighted?' · peso '+(activity.weight??1):'')
 function notes() {
   sheetSubject=subject(sheetSubject)?.id ?? data.subjects[0]?.id ?? ''
   if(!sheetSubject) return heading('Avaliação','Notas e atividades','Cadastre uma disciplina para começar.')
   const s=getSheet()
-  return heading('Avaliação','Notas e atividades','Organize as avaliações, registre notas de 0 a 10 e calcule a média ponderada.',button('+ Atividade','newActivity')+button('+ Estudante','newStudent','primary'))+
-    '<section class="panel sheet"><div class="sectionhead"><select id="sheetSubject" aria-label="Disciplina da planilha">'+options(subjectOptions(),sheetSubject)+'</select>'+button('Exportar CSV','csv')+button('Importar estudantes','importStudents')+'</div><table><thead><tr><th>Estudante</th>'+s.activities.map(a=>'<th>'+button(esc(a.title)+' · peso '+esc(a.weight),'editActivity','',a.id)+'</th>').join('')+'<th>Média</th><th>Ações</th></tr></thead><tbody>'+
-    s.students.map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+s.activities.map(a=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+esc(student.name+' · '+a.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(a.id)+'" value="'+esc(student.grades[a.id])+'"></td>').join('')+'<td class="average">'+(average(s.activities,student.grades)||'—').replace('.',',')+'</td><td>'+button('Editar','editStudent','',student.id)+'</td></tr>').join('')+'</tbody></table>'+
-    (s.students.length?'':empty('Adicione estudantes para lançar notas.'))+'<p class="muted" style="margin-top:12px;font-size:12px">A média considera apenas as atividades com nota lançada.</p></section>'
+  const calculation=gradeCalculations[gradeCalculation(s)]
+  return heading('Avaliação','Notas e atividades','Registre notas de 0 a 10 e configure o cálculo do resultado por disciplina.',button('+ Atividade','newActivity')+button('+ Estudante','newStudent','primary'))+
+    '<section class="panel sheet"><div class="sectionhead"><select id="sheetSubject" aria-label="Disciplina da planilha">'+options(subjectOptions(),sheetSubject)+'</select>'+button('Exportar CSV','csv')+button('Importar estudantes','importStudents')+button('Configurar cálculo','configureGrades')+'</div><table><thead><tr><th>Estudante</th>'+s.activities.map(a=>'<th>'+button(esc(activityHeading(a,calculation)),'editActivity','',a.id)+'</th>').join('')+'<th>'+calculation.label+'</th><th>Ações</th></tr></thead><tbody>'+
+    s.students.map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+s.activities.map(a=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+esc(student.name+' · '+a.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(a.id)+'" value="'+esc(student.grades[a.id])+'"></td>').join('')+'<td class="average">'+(gradeDisplay(s,student.grades)||'—')+'</td><td>'+button('Editar','editStudent','',student.id)+'</td></tr>').join('')+'</tbody></table>'+
+    (s.students.length?'':empty('Adicione estudantes para lançar notas.'))+'<p class="muted" style="margin-top:12px;font-size:12px">O cálculo considera apenas as atividades com nota lançada. Uma nota zero conta no cálculo.</p></section>'
 }
 const accessLabels={monthly:'Mensal',annual:'Anual',trial:'Teste de 30 dias',free:'Gratuidade integral',
   legacy:'Acesso existente',admin:'Administrador',pending:'Aguardando código',blocked:'Suspenso'}
@@ -469,6 +472,19 @@ function editRecord(key) {
     input(c.person,'person',x.person)+select('Status','status',c.states.map(s=>[s,s]),x.status)+input('Prazo','deadline',x.deadline,'date')+
     area('Informações e observações','notes',x.notes),v=>upsert(records,key,v),key?()=>dropItem(records,key):null)
 }
+function configureGrades() {
+  const sheet=getSheet()
+  editor('Configurar cálculo · '+subject(sheetSubject).name,
+    select('Como calcular o resultado','calculation',Object.entries(gradeCalculations).map(([value,{label}])=>[value,label]),gradeCalculation(sheet))+
+    '<p class="muted">A média ponderada divide a soma dos produtos pelos pesos das notas lançadas. Na soma ponderada, cada nota é multiplicada pelo peso e os valores são somados. As somas podem ultrapassar 10.</p>'+
+    (sheet.activities.length?'<fieldset><legend>Pesos das atividades</legend><p class="muted">Usados na média e na soma ponderadas.</p>'+
+      sheet.activities.map((activity,index)=>input(esc(activity.title),'weight'+index,activity.weight??1,'number','required min="0.01" max="1000" step="0.01"')).join('')+'</fieldset>':''),
+    values=>{
+      if(!Object.hasOwn(gradeCalculations,values.calculation))return false
+      sheet.calculation=values.calculation
+      sheet.activities.forEach((activity,index)=>{activity.weight=Number(values['weight'+index])})
+    })
+}
 function editActivity(key) {
   const s=getSheet(),a=s.activities.find(x=>x.id===key)??{}
   editor(key?'Editar atividade':'Nova atividade',input('Nome','title',a.title,'text','required')+
@@ -534,7 +550,9 @@ function exportCsv() {
     const str=String(value??'')
     return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(str)?"'":"")+str.replaceAll('"','""')+'"'
   }
-  const rows=[['Estudante',...s.activities.map(a=>a.title+' (peso '+a.weight+')'),'Média'],...s.students.map(t=>[t.name,...s.activities.map(a=>String(t.grades[a.id]??'').replace('.',',')),average(s.activities,t.grades).replace('.',',')])]
+  const calculation=gradeCalculations[gradeCalculation(s)]
+  const rows=[['Estudante',...s.activities.map(a=>activityHeading(a,calculation)),calculation.label],
+    ...s.students.map(t=>[t.name,...s.activities.map(a=>String(t.grades[a.id]??'').replace('.',',')),gradeDisplay(s,t.grades)])]
   const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
   const a=document.createElement('a');a.href=url;a.download='notas.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
@@ -561,7 +579,7 @@ const actions={...examsFeature.actions(render,save),
   copyIssued:async()=>{try{await navigator.clipboard.writeText(issuedCode);notify('Código copiado.')}catch{$('#issuedCode').select()}},
   logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
   subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
-  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
+  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,configureGrades,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})
 $('.skip-link').addEventListener('click',event=>{event.preventDefault();$('#main-content').focus()})
 $('#close').onclick=()=>$('#dialog').close()
@@ -574,7 +592,7 @@ document.addEventListener('change',e=>{
     const s=getSheet(),student=s.students.find(x=>x.id===target.dataset.student)
     if(!target.validity.valid){notify('Digite uma nota entre 0 e 10.');target.value=student.grades[target.dataset.activity]??'';return}
     student.grades[target.dataset.activity]=target.value
-    target.closest('tr').querySelector('.average').textContent=(average(s.activities,student.grades)||'—').replace('.',',')
+    target.closest('tr').querySelector('.average').textContent=gradeDisplay(s,student.grades)||'—'
     save()
   }
 })
