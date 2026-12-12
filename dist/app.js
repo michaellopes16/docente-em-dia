@@ -476,7 +476,7 @@ function configureGrades() {
   const sheet=getSheet()
   editor('Configurar cálculo · '+subject(sheetSubject).name,
     select('Como calcular o resultado','calculation',Object.entries(gradeCalculations).map(([value,{label}])=>[value,label]),gradeCalculation(sheet))+
-    '<p class="muted">A média ponderada divide a soma dos produtos pelos pesos das notas lançadas. Na soma ponderada, cada nota é multiplicada pelo peso e os valores são somados. As somas podem ultrapassar 10.</p>'+
+    '<p class="muted">A média ponderada divide a soma dos produtos pelos pesos das notas lançadas. Na soma ponderada, cada nota é multiplicada pelo peso e os valores são somados. O resultado final fica limitado a 10 em todas as opções.</p>'+
     (sheet.activities.length?'<fieldset><legend>Pesos das atividades</legend><p class="muted">Usados na média e na soma ponderadas.</p>'+
       sheet.activities.map((activity,index)=>input(esc(activity.title),'weight'+index,activity.weight??1,'number','required min="0.01" max="1000" step="0.01"')).join('')+'</fieldset>':''),
     values=>{
