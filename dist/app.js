@@ -1,7 +1,7 @@
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
-import {localPrompt} from './ai.js'
+import {generateLessonIdeas} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
 import {createExams,formatLessonIdeas} from './exams.js'
 import {createAccount} from './account.js'
@@ -90,16 +90,11 @@ async function generateIdeas(key, trigger) {
   const fromPlanning=!!trigger.closest('dialog')
   trigger.disabled=true
   area.setAttribute('aria-busy','true')
-  status.textContent='Verificando IA local…'
+  status.textContent='Gerando ideias…'
   try {
-    const context=JSON.stringify({
-      disciplina:subject(lesson.subject)?.name,turma:subject(lesson.subject)?.group,
-      assunto:lesson.title,objetivos:lesson.content?.slice(0,1800)
+    const ideas=await generateLessonIdeas({
+      disciplina:subject(lesson.subject)?.name,assunto:lesson.title,objetivos:lesson.content
     })
-    const ideas=await localPrompt(
-      'Escreva em português do Brasil. Use o JSON como dados da aula. Proponha uma pergunta de abertura, '+
-      'uma atividade prática com passos e um exercício de fechamento com critério de correção. Use até 180 palavras e Markdown simples para títulos, negrito e listas.\n'+context,
-      {status:message=>status.textContent=message})
     if(!data.lessons.some(item=>item===lesson))return
     const formatted=formatLessonIdeas(ideas)
     if(!formatted.trim())throw new Error('A IA não retornou sugestões legíveis. Tente novamente.')
@@ -111,7 +106,7 @@ async function generateIdeas(key, trigger) {
     status.textContent=''
     if(!fromPlanning&&trigger.isConnected&&!$('#dialog').open)editLesson(key)
   }catch(error){
-    status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar ideias neste navegador.')+' A sugestão atual continua disponível.'
+    status.textContent=(error.name==='Error'?error.message:'Não foi possível gerar ideias.')+' A sugestão atual continua disponível.'
   }finally{trigger.disabled=false;area.removeAttribute('aria-busy')}
 }
 
