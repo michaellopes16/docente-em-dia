@@ -47,3 +47,34 @@ export function calculateGrade(sheet, grades) {
 export function average(activities, grades) {
   return calculateGrade({activities}, grades)
 }
+
+export function gradePeriods(sheet) {
+  if(sheet.periods?.length)return sheet.periods
+  return sheet.activities.length?[{id:'initial',title:'N1',kind:'regular'}]:[]
+}
+
+export function periodResults(sheet,grades) {
+  const periods=gradePeriods(sheet)
+  const scores=periods.map(period=>{
+    const activities=sheet.activities.filter(activity=>(activity.periodId??'initial')===period.id)
+    return calculateGrade({...sheet,activities},grades)
+  })
+  const regular=scores.filter((score,index)=>score!==''&&periods[index].kind!=='recovery')
+  const mean=regular.length?(regular.reduce((sum,value)=>sum+Number(value),0)/regular.length).toFixed(2):''
+  const recovery=scores[periods.findIndex(period=>period.kind==='recovery')]
+  let final=mean
+  if(mean!==''&&recovery){
+    const exam=Number(recovery)
+    const base=Number(mean)
+    if(sheet.recoveryRule==='best')final=Math.max(base,exam).toFixed(2)
+    else if(sheet.recoveryRule==='replace')final=recovery
+    else final=((base+exam)/2).toFixed(2)
+  }
+  return {scores,mean,final}
+}
+
+export function passingGrade(subject) {
+  if(subject.level==='secondary')return 6
+  if(subject.level==='higher')return 7
+  return null
+}
