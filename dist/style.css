@@ -263,3 +263,13 @@ dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
 
 #scanSnapshot{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #scanDialog.scan-captured #examVideo{visibility:hidden}
+.grade-tools{align-items:end;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.grade-tools label{flex:1 1 170px;min-width:0}
+.grade-tools .muted{flex:1 1 240px;align-self:center;font-size:.9rem}
+.grades-scroll{overflow-x:auto}
+.grades-scroll td,.grades-scroll th{white-space:nowrap}
+.grades-scroll td.average{text-align:center;font-weight:700}
+.grades-scroll td.grade-pass{color:#115532;background:#d6f6df}
+.grades-scroll td.grade-low{color:#891d27;background:#ffe0df}
+.grades-scroll td.average small{display:block;color:inherit;font-size:.75rem}
+#periodError{color:#911e27}
