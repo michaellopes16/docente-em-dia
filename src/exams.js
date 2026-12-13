@@ -520,7 +520,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const sheet=()=>state().sheets[subjectField.value]
     const refresh=()=>{
       const current=sheet()
-      activityField.innerHTML=options([['','Selecione a atividade'],...(current?.activities??[]).map(item=>[item.id,item.title])],'')
+      activityField.innerHTML=options([['','Selecione a atividade'],...(current?.activities??[]).map(item=>{
+        const period=current.periods?.find(p=>p.id===(item.periodId??'initial'))
+        return [item.id,(period?.title??'N1')+' · '+item.title]
+      })],'')
       studentField.innerHTML=options([['','Selecione o estudante'],...(current?.students??[]).map(item=>[item.id,item.name])],'')
       status.textContent=subjectField.value&&(!current?.activities.length||!current?.students.length)?
         'Cadastre uma atividade e um estudante em Notas para lançar o resultado.':''
