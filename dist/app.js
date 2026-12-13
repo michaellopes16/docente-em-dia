@@ -5,7 +5,7 @@ import {generateLessonIdeas} from './ai.js'
 import {prices,loadCheckout} from './plans.js'
 import {createExams,formatLessonIdeas} from './exams.js'
 import {createAccount} from './account.js'
-import {moveLesson,gradeCalculations,gradeCalculation,calculateGrade} from './schedule.js'
+import {moveLesson,gradeCalculations,gradeCalculation,gradePeriods,periodResults,passingGrade} from './schedule.js'
 
 const $ = selector => document.querySelector(selector)
 const id = () => crypto.randomUUID()
@@ -225,17 +225,102 @@ function records(route) {
   return heading('Acompanhamento',c.title,c.desc,button('+ Adicionar','newRecord','primary'))+'<div class="grid">'+(data[c.key].map(x=>'<article class="listcard"><div class="sectionhead"><h2>'+esc(x.title)+'</h2>'+tag(x.status)+'</div><p>'+esc(x.person)+'</p>'+ (x.deadline?'<small>Prazo · '+fmt(x.deadline,{dateStyle:'short'})+'</small>':'')+'<p>'+esc(x.notes)+'</p>'+button('Editar','editRecord','',x.id)+'</article>').join('')||empty('Adicione o primeiro registro.'))+'</div>'
 }
 const getSheet = () => data.sheets[sheetSubject] ??= {activities:[],students:[]}
-const gradeDisplay=(sheet,grades)=>calculateGrade(sheet,grades).replace('.',',')
+let activePeriod=''
+const decimal=value=>value.replace('.',',')
 const activityHeading=(activity,calculation)=>activity.title+(calculation.weighted?' · peso '+(activity.weight??1):'')
+const recoveryRules=[
+  ['average','Média entre as unidades e a recuperação'],
+  ['best','Maior entre a média e a recuperação'],
+  ['replace','Substituir a média pela recuperação']
+]
+
+function resultCells(sheet,student){
+  const {scores,mean,final}=periodResults(sheet,student.grades)
+  const minimum=passingGrade(subject(sheetSubject))
+  const label=final===''||!minimum?'':Number(final)>=minimum?'Na média ou acima':'Abaixo da média'
+  const color=label?(Number(final)>=minimum?'grade-pass':'grade-low'):''
+  return scores.map(score=>'<td>'+ (decimal(score)||'—')+'</td>').join('')+
+    '<td>'+(decimal(mean)||'—')+'</td><td class="average '+color+'">'+(decimal(final)||'—')+
+    (label?'<small>'+label+'</small>':'')+'</td>'
+}
+
+function studentRow(sheet,student,activities){
+  const inputs=activities.map(activity=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+
+    esc(student.name+' · '+activity.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(activity.id)+
+    '" value="'+esc(student.grades[activity.id])+'"></td>').join('')
+  return '<tr><th scope="row">'+esc(student.name)+'</th>'+inputs+resultCells(sheet,student)+
+    '<td>'+button('Editar','editStudent','',student.id)+'</td></tr>'
+}
+
 function notes() {
   sheetSubject=subject(sheetSubject)?.id ?? data.subjects[0]?.id ?? ''
-  if(!sheetSubject) return heading('Avaliação','Notas e atividades','Cadastre uma disciplina para começar.')
-  const s=getSheet()
-  const calculation=gradeCalculations[gradeCalculation(s)]
-  return heading('Avaliação','Notas e atividades','Registre notas de 0 a 10 e configure o cálculo do resultado por disciplina.',button('+ Atividade','newActivity')+button('+ Estudante','newStudent','primary'))+
-    '<section class="panel sheet"><div class="sectionhead"><select id="sheetSubject" aria-label="Disciplina da planilha">'+options(subjectOptions(),sheetSubject)+'</select>'+button('Exportar CSV','csv')+button('Importar estudantes','importStudents')+button('Configurar cálculo','configureGrades')+'</div><table><thead><tr><th>Estudante</th>'+s.activities.map(a=>'<th>'+button(esc(activityHeading(a,calculation)),'editActivity','',a.id)+'</th>').join('')+'<th>'+calculation.label+'</th><th>Ações</th></tr></thead><tbody>'+
-    s.students.map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+s.activities.map(a=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+esc(student.name+' · '+a.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(a.id)+'" value="'+esc(student.grades[a.id])+'"></td>').join('')+'<td class="average">'+(gradeDisplay(s,student.grades)||'—')+'</td><td>'+button('Editar','editStudent','',student.id)+'</td></tr>').join('')+'</tbody></table>'+
-    (s.students.length?'':empty('Adicione estudantes para lançar notas.'))+'<p class="muted" style="margin-top:12px;font-size:12px">O cálculo considera apenas as atividades com nota lançada. Uma nota zero conta no cálculo.</p></section>'
+  if(!sheetSubject)return heading('Avaliação','Notas e atividades','Cadastre uma disciplina para começar.')
+  const sheet=getSheet()
+  const periods=gradePeriods(sheet)
+  const current=periods.find(period=>period.id===activePeriod)
+  if(!current)activePeriod=''
+  const activities=sheet.activities.filter(activity=>!current||(activity.periodId??'initial')===current.id)
+  const minimum=passingGrade(subject(sheetSubject))
+  const calculation=gradeCalculations[gradeCalculation(sheet)]
+  const hasRecovery=periods.some(period=>period.kind==='recovery')
+  const recovery=hasRecovery?' · '+(recoveryRules.find(([id])=>id===sheet.recoveryRule)??recoveryRules[0])[1]:''
+  const summary=calculation.label+' por unidade · Média simples das unidades com nota'+recovery
+  const activityColumns=activities.map(a=>{
+    const period=periods.find(p=>p.id===(a.periodId??'initial'))
+    const prefix=!current&&period?period.title+' · ':''
+    return '<th>'+button(esc(prefix+activityHeading(a,calculation)),'editActivity','',a.id)+'</th>'
+  }).join('')
+  return heading('Avaliação','Notas e atividades','Lance notas de 0 a 10. Campos vazios ficam fora do cálculo.',
+    button('+ Unidade','newPeriod')+button('+ Atividade','newActivity')+button('+ Estudante','newStudent','primary'))+
+    '<section class="panel sheet"><div class="tools grade-tools"><label>Disciplina<select id="sheetSubject">'+options(subjectOptions(),sheetSubject)+'</select></label>'+
+    '<label>Período ou unidade<select id="gradePeriod">'+options([['','Todas as unidades'],...periods.map(p=>[p.id,p.title])],activePeriod)+'</select></label>'+
+    (current?button('Editar unidade','editPeriod','',current.id):'')+
+    button('Configurar cálculo','configureGrades')+button('Importar estudantes','importStudents')+button('Exportar CSV','csv')+'</div>'+
+    '<div class="tools grade-tools">'+button(minimum?'Mínimo para aprovação · '+minimum:'Definir nível de ensino','editSubject','',sheetSubject)+
+    '<span class="muted">'+esc(summary)+'</span></div>'+
+    (current&&!activities.length?'<p>Adicione uma atividade para lançar as notas desta unidade.</p>':'')+
+    '<div class="grades-scroll"><table><thead><tr><th>Estudante</th>'+activityColumns+
+    periods.map(p=>'<th>'+button(esc(p.title),'editPeriod','',p.id)+'</th>').join('')+
+    '<th>Média das unidades</th><th>Nota final</th><th>Ações</th></tr></thead><tbody>'+
+    sheet.students.map(student=>studentRow(sheet,student,activities)).join('')+'</tbody></table></div>'+
+    (sheet.students.length?'':empty('Adicione estudantes para lançar notas.'))+'</section>'
+}
+
+function editPeriod(key){
+  const sheet=getSheet()
+  const periods=gradePeriods(sheet)
+  const period=periods.find(p=>p.id===key)
+  const regularCount=periods.filter(p=>p.kind!=='recovery').length
+  const fields=input('Nome da unidade ou semestre','title',period?.title??'N'+(regularCount+1),'text','required maxlength="60"')+
+    select('Tipo','kind',[['regular','Unidade ou semestre'],['recovery','Avaliação final ou recuperação']],period?.kind??'regular')+
+    '<p class="muted">A recuperação é opcional e usa a regra escolhida em Configurar cálculo.</p><p id="periodError" role="alert"></p>'
+  editor(period?'Editar unidade':'Nova unidade',fields,values=>{
+    const title=values.title.trim()
+    const others=periods.filter(p=>p.id!==key)
+    if(!title||others.some(p=>p.title.toLowerCase()===title.toLowerCase())){
+      $('#periodError').textContent='Informe um nome diferente para esta unidade.'
+      return false
+    }
+    if(values.kind==='recovery'&&(!others.length||others.some(p=>p.kind==='recovery'))){
+      $('#periodError').textContent='Cadastre uma unidade regular primeiro. Cada disciplina aceita uma recuperação.'
+      return false
+    }
+    upsert(periods,key,{title,kind:values.kind})
+    sheet.periods=periods
+    activePeriod=period?.id??periods.at(-1).id
+  },period?()=>{
+    if(sheet.activities.some(a=>(a.periodId??'initial')===key)){
+      $('#periodError').textContent='Mova as atividades para outra unidade antes de excluir esta.'
+      return false
+    }
+    const remaining=periods.filter(p=>p.id!==key)
+    if(remaining.length&&!remaining.some(p=>p.kind==='regular')){
+      $('#periodError').textContent='Mantenha uma unidade regular para calcular a recuperação.'
+      return false
+    }
+    sheet.periods=remaining
+    activePeriod=''
+  }:null)
 }
 const accessLabels={monthly:'Mensal',annual:'Anual',trial:'Teste de 30 dias',free:'Gratuidade integral',
   legacy:'Acesso existente',admin:'Administrador',pending:'Aguardando código',blocked:'Suspenso'}
@@ -455,7 +540,8 @@ function moveDialog(key) {
 }
 function editSubject(key) {
   const s=subject(key)??{}
-  editor(key?'Editar disciplina':'Nova disciplina',input('Nome','name',s.name,'text','required')+input('Turma','group',s.group),v=>upsert(data.subjects,key,v),key?()=>{
+  editor(key?'Editar disciplina':'Nova disciplina',input('Nome','name',s.name,'text','required')+input('Turma','group',s.group)+
+    select('Nível de ensino','level',[['','Selecione o nível'],['secondary','Ensino médio · mínimo 6'],['higher','Ensino superior · mínimo 7']],s.level??''),v=>upsert(data.subjects,key,v),key?()=>{
     if(data.questionBank?.some(q=>q.subject===key)||data.exams?.some(e=>e.subject===key)||data.lessons.some(a=>a.subject===key)||data.sheets[key]?.activities.length||data.sheets[key]?.students.length){notify('Remova aulas, questões, provas, estudantes e atividades vinculados antes de excluir.');return false}
     dropItem(data.subjects,key);delete data.sheets[key];selectedSubjects.delete(key)
   }:null)
@@ -470,21 +556,31 @@ function editRecord(key) {
 function configureGrades() {
   const sheet=getSheet()
   editor('Configurar cálculo · '+subject(sheetSubject).name,
-    select('Como calcular o resultado','calculation',Object.entries(gradeCalculations).map(([value,{label}])=>[value,label]),gradeCalculation(sheet))+
+    select('Cálculo das atividades em cada unidade','calculation',Object.entries(gradeCalculations).map(([value,{label}])=>[value,label]),gradeCalculation(sheet))+
+    select('Quando houver nota de recuperação','recoveryRule',recoveryRules,sheet.recoveryRule??'average')+
     '<p class="muted">A média ponderada divide a soma dos produtos pelos pesos das notas lançadas. Na soma ponderada, cada nota é multiplicada pelo peso e os valores são somados. O resultado final fica limitado a 10 em todas as opções.</p>'+
     (sheet.activities.length?'<fieldset><legend>Pesos das atividades</legend><p class="muted">Usados na média e na soma ponderadas.</p>'+
-      sheet.activities.map((activity,index)=>input(esc(activity.title),'weight'+index,activity.weight??1,'number','required min="0.01" max="1000" step="0.01"')).join('')+'</fieldset>':''),
+      sheet.activities.map((activity,index)=>input(esc((gradePeriods(sheet).find(p=>p.id===(activity.periodId??'initial'))?.title??'')+' · '+activity.title),'weight'+index,activity.weight??1,'number','required min="0.01" max="1000" step="0.01"')).join('')+'</fieldset>':''),
     values=>{
       if(!Object.hasOwn(gradeCalculations,values.calculation))return false
       sheet.calculation=values.calculation
+      sheet.recoveryRule=values.recoveryRule
       sheet.activities.forEach((activity,index)=>{activity.weight=Number(values['weight'+index])})
     })
 }
 function editActivity(key) {
   const s=getSheet(),a=s.activities.find(x=>x.id===key)??{}
+  const periods=gradePeriods(s)
+  if(!periods.length)periods.push({id:'initial',title:'N1',kind:'regular'})
+  const selected=key?(a.periodId??'initial'):(activePeriod||periods[0].id)
   editor(key?'Editar atividade':'Nova atividade',input('Nome','title',a.title,'text','required')+
+    select('Unidade ou semestre','periodId',periods.map(p=>[p.id,p.title]),selected)+
     input('Peso','weight',a.weight??1,'number','required min="0.01" max="1000" step="0.01"')+input('Entrega','deadline',a.deadline,'date'),
-    v=>upsert(s.activities,key,{...v,weight:Number(v.weight)}),key?()=>{dropItem(s.activities,key);s.students.forEach(student=>delete student.grades[key])}:null)
+    v=>{
+      s.periods=periods
+      if(activePeriod)activePeriod=v.periodId
+      upsert(s.activities,key,{...v,weight:Number(v.weight)})
+    },key?()=>{dropItem(s.activities,key);s.students.forEach(student=>delete student.grades[key])}:null)
 }
 function editStudent(key) {
   const s=getSheet(),student=s.students.find(x=>x.id===key)??{}
@@ -546,8 +642,16 @@ function exportCsv() {
     return '"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(str)?"'":"")+str.replaceAll('"','""')+'"'
   }
   const calculation=gradeCalculations[gradeCalculation(s)]
-  const rows=[['Estudante',...s.activities.map(a=>activityHeading(a,calculation)),calculation.label],
-    ...s.students.map(t=>[t.name,...s.activities.map(a=>String(t.grades[a.id]??'').replace('.',',')),gradeDisplay(s,t.grades)])]
+  const periods=gradePeriods(s)
+  const titles=s.activities.map(activity=>{
+    const period=periods.find(p=>p.id===(activity.periodId??'initial'))
+    return period.title+' · '+activityHeading(activity,calculation)
+  })
+  const rows=[['Estudante',...titles,...periods.map(p=>p.title),'Média das unidades','Nota final'],
+    ...s.students.map(student=>{
+      const {scores,mean,final}=periodResults(s,student.grades)
+      return [student.name,...s.activities.map(a=>decimal(String(student.grades[a.id]??''))),...scores.map(decimal),decimal(mean),decimal(final)]
+    })]
   const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
   const a=document.createElement('a');a.href=url;a.download='notas.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
@@ -561,7 +665,7 @@ function filterBoard(key) {
 const account=createAccount({
   load:value=>{
     data=value??{subjects:[],lessons:[],advising:[],projects:[],sheets:{}}
-    selectedSubjects.clear();statusFilter='';sheetSubject='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
+    selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
   },
   read:()=>data, render, notify, esc
 })
@@ -574,7 +678,7 @@ const actions={...examsFeature.actions(render,save),
   copyIssued:async()=>{try{await navigator.clipboard.writeText(issuedCode);notify('Código copiado.')}catch{$('#issuedCode').select()}},
   logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
   subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
-  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,configureGrades,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
+  newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,configureGrades,newPeriod:()=>editPeriod(''),editPeriod,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})
 $('.skip-link').addEventListener('click',event=>{event.preventDefault();$('#main-content').focus()})
 $('#close').onclick=()=>$('#dialog').close()
@@ -582,12 +686,18 @@ document.addEventListener('change',e=>{
   const target=e.target
   if(route()==='provas')void examsFeature.change(target,render)
   if(target.id==='statusFilter'){statusFilter=target.value;render()}
-  if(target.id==='sheetSubject'){sheetSubject=target.value;render()}
+  if(target.id==='sheetSubject'){sheetSubject=target.value;activePeriod='';render()}
+  if(target.id==='gradePeriod'){activePeriod=target.value;render()}
   if(target.dataset.student){
     const s=getSheet(),student=s.students.find(x=>x.id===target.dataset.student)
     if(!target.validity.valid){notify('Digite uma nota entre 0 e 10.');target.value=student.grades[target.dataset.activity]??'';return}
     student.grades[target.dataset.activity]=target.value
-    target.closest('tr').querySelector('.average').textContent=gradeDisplay(s,student.grades)||'—'
+    const row=target.closest('tr')
+    const actions=row.lastElementChild
+    while(actions.previousElementSibling&&!actions.previousElementSibling.querySelector('input')&&actions.previousElementSibling.tagName==='TD'){
+      actions.previousElementSibling.remove()
+    }
+    actions.insertAdjacentHTML('beforebegin',resultCells(s,student))
     save()
   }
 })
