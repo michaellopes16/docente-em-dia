@@ -273,3 +273,15 @@ dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
 .grades-scroll td.grade-low{color:#891d27;background:#ffe0df}
 .grades-scroll td.average small{display:block;color:inherit;font-size:.75rem}
 #periodError{color:#911e27}
+
+.team-tools,.team-tools label{display:flex;align-items:center;gap:9px}
+.team-tools{flex-wrap:wrap;margin:18px 0 8px;border-top:1px solid var(--line);padding-top:16px}
+.team-tools label{margin-left:auto;cursor:pointer}
+.team-tools input{width:18px;height:18px;accent-color:var(--green)}
+.team-tools .team-tag,.grades-scroll .team-tag{font:inherit;font-weight:650;font-size:.88rem;border:0;border-radius:22px;background:var(--team);color:var(--ink);padding:7px 13px;width:auto;max-width:210px;min-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.grades-scroll .team-tag{width:100%;min-width:140px}
+.team-tag option{color:#172a24;background:white}
+.grades-scroll .grouped>:is(th,td):not(.grade-pass,.grade-low){background:color-mix(in srgb,var(--team) 12%,white)}
+.grades-scroll .grouped th{box-shadow:inset 4px 0 var(--team)}
+#fields .team-color{height:48px;padding:4px;cursor:pointer}
+@media(max-width:700px){.team-tools label{margin-left:0}.team-tools{gap:8px}.team-tools .btn{flex:1 0 100%}}
