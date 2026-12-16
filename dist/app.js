@@ -244,11 +244,85 @@ function resultCells(sheet,student){
     (label?'<small>'+label+'</small>':'')+'</td>'
 }
 
+const teamOf=(s,x)=>s.teams?.find(t=>t.id===x.teamId)
+function orderedStudents(s){
+  if(!s.groupTeams)return s.students
+  return [...s.students].sort((a,b)=>{
+    const x=teamOf(s,a),y=teamOf(s,b)
+    return x&&y?x.title.localeCompare(y.title,'pt-BR'):Number(!!y)-Number(!!x)
+  })
+}
+function teamStyle(t){
+  const color=/^#[\da-f]{6}$/i.test(t?.color)?t.color:'#64748b'
+  const [r,g,b]=color.slice(1).match(/../g).map(x=>(parseInt(x,16)/255)).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+  return '--team:'+color+';--ink:'+(.2126*r+.7152*g+.0722*b>.179?'#000':'#fff')
+}
+function teamTools(s){
+  const teams=s.teams??[]
+  return '<div class="team-tools">'+button('+ Projeto / equipe','newTeam')+
+    teams.map(t=>'<button type="button" class="team-tag" style="'+teamStyle(t)+'" data-action="editTeam" data-id="'+esc(t.id)+'" aria-label="Editar equipe '+esc(t.title)+'">'+esc(t.title)+' · '+s.students.filter(x=>x.teamId===t.id).length+' ✎</button>').join('')+
+    (teams.length?'<label><input id="groupTeams" type="checkbox" '+(s.groupTeams?'checked':'')+'> Agrupar por equipe</label>'+button('Nota por equipe','teamGrade','primary'):'')+'</div>'
+}
+function teamCell(s,x){
+  if(!s.teams?.length)return ''
+  return '<td><select class="team-tag" data-member="'+esc(x.id)+'" aria-label="Projeto de '+esc(x.name)+'">'+options([['','Sem equipe'],...s.teams.map(t=>[t.id,t.title])],x.teamId??'')+'</select></td>'
+}
+function editTeam(key){
+  const s=getSheet(),t=s.teams?.find(x=>x.id===key)
+  editor(t?'Editar projeto / equipe':'Novo projeto / equipe',
+    input('Nome do projeto ou equipe','title',t?.title,'text','required maxlength="70"')+
+    input('Cor da equipe','color',t?.color??'#18765d','color','class="team-color"')+
+    '<p>Escolha a equipe de cada estudante na planilha. Excluir uma equipe mantém as notas.</p>',v=>{
+      const title=v.title.trim()
+      if(!title||s.teams?.some(x=>x.id!==key&&x.title.toLowerCase()===title.toLowerCase())){
+        const el=$('#fields input[name=title]')
+        el.setCustomValidity('Informe um nome que ainda não esteja em uso.')
+        el.oninput=()=>el.setCustomValidity('')
+        el.reportValidity();return false
+      }
+      upsert(s.teams??=[],key,{title,color:v.color})
+    },t?()=>{
+      dropItem(s.teams,key)
+      for(const x of s.students)if(x.teamId===key)delete x.teamId
+      if(!s.teams.length)s.groupTeams=false
+    }:null)
+}
+function teamGrade(){
+  const s=getSheet(),periods=gradePeriods(s)
+  const teams=s.teams.filter(t=>s.students.some(x=>x.teamId===t.id))
+  if(!teams.length)return notify('Escolha uma equipe na coluna Projeto / equipe de cada estudante.')
+  if(!s.activities.length)return notify('Crie uma atividade para lançar a nota.')
+  const activities=s.activities.map(a=>[a.id,(periods.find(p=>p.id===(a.periodId??'initial'))?.title??'')+' · '+a.title])
+  const members=v=>s.students.filter(x=>x.teamId===v.team)
+  const filled=(x,v)=>String(x.grades[v.task]??'')!==''
+  editor('Nota por equipe',select('Projeto / equipe','team',teams.map(t=>[t.id,t.title]),teams[0].id)+
+    select('Atividade','task',activities,s.activities.find(a=>(a.periodId??'initial')===activePeriod)?.id)+
+    input('Nota da equipe','score','','number','min="0" max="10" step="0.01" required inputmode="decimal"')+
+    select('Notas existentes','mode',[['keep','Preservar notas individuais'],['replace','Substituir todas as notas da equipe']],'keep')+
+    '<p id="teamCount" role="status"></p>',v=>{
+      const all=members(v),targets=all.filter(x=>!filled(x,v)||v.mode==='replace')
+      const count=targets.filter(x=>filled(x,v)).length
+      if(!targets.length||!v.score||!(+v.score>=0&&+v.score<=10))return false
+      if(count&&!confirm('Substituir '+count+' nota(s) já lançada(s) nesta atividade?'))return false
+      for(const x of targets)x.grades[v.task]=v.score
+      activePeriod=s.activities.find(a=>a.id===v.task).periodId??'initial'
+    })
+  function feedback(){
+    const v=Object.fromEntries(new FormData($('#editor')))
+    const all=members(v),n=all.filter(x=>!filled(x,v)||v.mode==='replace').length
+    $('#teamCount').textContent=n+' de '+all.length+' integrantes receberão esta nota. '+(n?'Você pode ajustar cada nota depois.':'Todos já têm nota.')
+    $('#actions button[type=submit]').disabled=!n
+  }
+  $('#fields').querySelectorAll('select').forEach(el=>el.onchange=feedback)
+  feedback()
+}
+
 function studentRow(sheet,student,activities){
   const inputs=activities.map(activity=>'<td><input type="number" min="0" max="10" step="0.01" inputmode="decimal" aria-label="'+
     esc(student.name+' · '+activity.title)+'" data-student="'+esc(student.id)+'" data-activity="'+esc(activity.id)+
     '" value="'+esc(student.grades[activity.id])+'"></td>').join('')
-  return '<tr><th scope="row">'+esc(student.name)+'</th>'+inputs+resultCells(sheet,student)+
+  const team=teamOf(sheet,student)
+  return '<tr class="'+(team?'grouped':'')+'" style="'+teamStyle(team)+'"><th scope="row">'+esc(student.name)+'</th>'+teamCell(sheet,student)+inputs+resultCells(sheet,student)+
     '<td>'+button('Editar','editStudent','',student.id)+'</td></tr>'
 }
 
@@ -279,10 +353,10 @@ function notes() {
     '<div class="tools grade-tools">'+button(minimum?'Mínimo para aprovação · '+minimum:'Definir nível de ensino','editSubject','',sheetSubject)+
     '<span class="muted">'+esc(summary)+'</span></div>'+
     (current&&!activities.length?'<p>Adicione uma atividade para lançar as notas desta unidade.</p>':'')+
-    '<div class="grades-scroll"><table><thead><tr><th>Estudante</th>'+activityColumns+
+    teamTools(sheet)+'<div class="grades-scroll"><table><thead><tr><th>Estudante</th>'+(sheet.teams?.length?'<th>Projeto / equipe</th>':'')+activityColumns+
     periods.map(p=>'<th>'+button(esc(p.title),'editPeriod','',p.id)+'</th>').join('')+
     '<th>Média das unidades</th><th>Nota final</th><th>Ações</th></tr></thead><tbody>'+
-    sheet.students.map(student=>studentRow(sheet,student,activities)).join('')+'</tbody></table></div>'+
+    orderedStudents(sheet).map(student=>studentRow(sheet,student,activities)).join('')+'</tbody></table></div>'+
     (sheet.students.length?'':empty('Adicione estudantes para lançar notas.'))+'</section>'
 }
 
@@ -647,10 +721,10 @@ function exportCsv() {
     const period=periods.find(p=>p.id===(activity.periodId??'initial'))
     return period.title+' · '+activityHeading(activity,calculation)
   })
-  const rows=[['Estudante',...titles,...periods.map(p=>p.title),'Média das unidades','Nota final'],
-    ...s.students.map(student=>{
+  const rows=[['Estudante',...(s.teams?.length?['Projeto / equipe']:[]),...titles,...periods.map(p=>p.title),'Média das unidades','Nota final'],
+    ...orderedStudents(s).map(student=>{
       const {scores,mean,final}=periodResults(s,student.grades)
-      return [student.name,...s.activities.map(a=>decimal(String(student.grades[a.id]??''))),...scores.map(decimal),decimal(mean),decimal(final)]
+      return [student.name,...(s.teams?.length?[teamOf(s,student)?.title??'']:[]),...s.activities.map(a=>decimal(String(student.grades[a.id]??''))),...scores.map(decimal),decimal(mean),decimal(final)]
     })]
   const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
   const a=document.createElement('a');a.href=url;a.download='notas.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
@@ -670,7 +744,7 @@ const account=createAccount({
   read:()=>data, render, notify, esc
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
-const actions={...examsFeature.actions(render,save),
+const actions={newTeam:()=>editTeam(''),editTeam,teamGrade,...examsFeature.actions(render,save),
   lessonReminderSettings,toggleLessonAlerts,closeLessonReminders:()=>$('#dialog').close(),
   reloadAdmin:loadAdmin,
   blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),
@@ -688,6 +762,16 @@ document.addEventListener('change',e=>{
   if(target.id==='statusFilter'){statusFilter=target.value;render()}
   if(target.id==='sheetSubject'){sheetSubject=target.value;activePeriod='';render()}
   if(target.id==='gradePeriod'){activePeriod=target.value;render()}
+  if(target.id==='groupTeams'||target.dataset.member){
+    const s=getSheet(),scroll=$('.grades-scroll').scrollLeft
+    if(target.dataset.member)s.students.find(x=>x.id===target.dataset.member).teamId=target.value
+    else s.groupTeams=target.checked
+    save();render()
+    $('.grades-scroll').scrollLeft=scroll
+    if(target.id)$('#groupTeams').focus()
+    else Array.from(document.querySelectorAll('[data-member]')).find(el=>el.dataset.member===target.dataset.member)?.focus({preventScroll:true})
+    return
+  }
   if(target.dataset.student){
     const s=getSheet(),student=s.students.find(x=>x.id===target.dataset.student)
     if(!target.validity.valid){notify('Digite uma nota entre 0 e 10.');target.value=student.grades[target.dataset.activity]??'';return}
