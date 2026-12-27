@@ -1,3 +1,4 @@
+import {meetingFields,bindMeeting,invite} from './meet.js'
 // Categorias da RAD do IFCE, anexos da Resolução 171/2024.
 const groups=[
  ['Aulas','Técnico ou licenciatura','Tecnologia, bacharelado ou pós','FIC de ensino'],
@@ -20,7 +21,7 @@ const mins=t=>t?Number(t.slice(0,2))*60+Number(t.slice(3)):0
 const hours=m=>Math.floor(m/60)+'h'+(m%60?String(m%60).padStart(2,'0'):'')
 const duration=x=>x.start&&x.end?mins(x.end)-mins(x.start):0
 const monday=(date,shift)=>shift(date,-((new Date(date+'T12:00Z').getUTCDay()+6)%7))
-export function planner({read,today,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson}){
+export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson}){
  let focus,mode,kind
  function reset(){focus=today();mode=matchMedia('(max-width:700px)').matches?'day':'week';kind=''}
  reset()
@@ -42,17 +43,51 @@ export function planner({read,today,shift,fmt,esc,button,input,area,select,optio
  function lessonFields(x){
   return timing(x)+'<label>Modalidade da aula<select name="rad">'+options([['','A classificar'],...items.slice(0,3)],x.rad)+'</select></label>'
  }
- function work(key){
-  const data=read(),a=data.workEvents?.find(x=>x.id===key)??{}
+ function work(key,source=""){
+  const data=read(),a=data.workEvents?.find(x=>x.id===key)??{source}
+  let meeting
+  const form=document.querySelector('#editor')
   editor(key?'Editar atividade':'Nova atividade',
    input('Atividade','title',a.title,'text','required maxlength="140" pattern=".*\\S.*"')+
    select('Categoria do PIT / RIT','rad',items.slice(3).map(([k,v])=>[k,(k==='12.1'?'':k+' · ')+v]),a.rad)+
    input('Data','date',a.date??focus,'date','required')+timing(a,true)+
    select('Situação','status',[['ready','Prevista'],['done','Realizada'],['cancel','Cancelada']],a.status)+
    (key?'':input('Repetir semanalmente até (opcional)','until','','date'))+
-   area('Descrição ou referência do comprovante','evidence',a.evidence),v=>{
-    if(!valid(v))return false
-    if(key)Object.assign(a,v)
+   meetingFields(data,a,esc,options,area)+
+   area('Descrição ou referência do comprovante','evidence',a.evidence),async v=>{
+    if(!valid(v)||!meeting.validate())return false
+    if(meeting.enabled()){
+     const dialog=document.querySelector('#dialog')
+     const buttons=[...form.querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled)
+     const lock=e=>e.preventDefault()
+     dialog.addEventListener('cancel',lock)
+     buttons.forEach(el=>el.disabled=true)
+     let entry
+     try{
+      meeting.status.textContent='Autorize o Google Agenda…'
+      const token=await meeting.authorize()
+      if(read()!==data)return false
+      entry=key?a:{id:id()}
+      Object.assign(entry,v)
+      entry.googleId??=id().replaceAll('-','')
+      if(!key)(data.workEvents??=[]).push(entry)
+      meeting.status.textContent='Salvando a atividade…'
+      if(await save()===false)throw Error('Falha ao salvar. Nenhum convite solicitado.')
+      meeting.status.textContent='Criando Meet e solicitando os convites…'
+      Object.assign(entry,await invite(entry,token))
+      if(await save()===false)throw Error('Convites solicitados, mas o link não foi sincronizado. Confira o Google Agenda.')
+      notify('Meet criado. Convites solicitados ao Google.')
+     }catch(err){
+      if(entry){
+       work(entry.id)
+       document.querySelector('#meetStatus').textContent=err.message
+      }else meeting.status.textContent=err.message
+      return false
+     }finally{
+      buttons.forEach(el=>el.disabled=false)
+      dialog.removeEventListener('cancel',lock)
+     }
+    }else if(key)Object.assign(a,v)
     else{
      const {until,...entry}=v
      if(until&&(until<v.date||until>shift(v.date,366))){
@@ -65,13 +100,15 @@ export function planner({read,today,shift,fmt,esc,button,input,area,select,optio
     }
     kind=''
     if(mode==='boards')mode='week'
+    if(source)location.hash='agenda'
    },key?()=>dropItem(data.workEvents,key):null)
+   meeting=bindMeeting(data,a,form)
  }
  const short=d=>fmt(d,{day:'2-digit',month:'short'})
  function card(x,style=''){
   const state=x.status==='pending'?'Planejamento pendente':x.status==='done'?'✓ Realizada':x.status==='cancel'?'Cancelada':x.lesson?'Planejada':'Prevista'
   const time=x.start?x.start+'–'+x.end:'Sem horário'
-  return '<button type="button" data-action="'+(x.lesson?'editLesson':'workEvent')+'" data-id="'+esc(x.id)+'" class="ag-card '+(x.status==='pending'?'ag-pending':x.status==='cancel'?'ag-cancel':'')+'" style="--tone:'+palette[group(x)-1]+';'+style+'" title="'+esc([time,x.title,caption(x),state].join(' · '))+'"><small>'+esc(time)+'</small><b>'+esc(x.title)+'</b><small>'+esc(caption(x))+' · '+state+'</small></button>'
+  return '<button type="button" data-action="'+(x.lesson?'editLesson':'workEvent')+'" data-id="'+esc(x.id)+'" class="ag-card '+(x.status==='pending'?'ag-pending':x.status==='cancel'?'ag-cancel':'')+'" style="--tone:'+palette[group(x)-1]+';'+style+'" title="'+esc([time,x.title,caption(x),state].join(' · '))+'"><small>'+esc(time)+'</small><b>'+esc(x.title)+(x.meetUrl?' · Meet':x.googleId?' · Conferir envio':'')+'</b><small>'+esc(caption(x))+' · '+state+'</small></button>'
  }
  function column(events,first){
   let until=-1,cluster=[]
@@ -198,6 +235,6 @@ export function planner({read,today,shift,fmt,esc,button,input,area,select,optio
  return {page,reset,change,lessonFields,valid,board:()=>{mode='boards'},actions:{
   agMode:show,agToday:()=>{focus=today();render()},agNext:()=>step(1),agPrev:()=>step(-1),
   agDay:d=>{focus=d;show('day')},agLesson:()=>{kind='';editLesson('','',focus)},
-  agNew:()=>work(''),workEvent:key=>work(key),agReport:report
+  scheduleMeeting:source=>work('',source),agNew:()=>work(''),workEvent:key=>work(key),agReport:report
  }}
 }
