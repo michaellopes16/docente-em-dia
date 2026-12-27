@@ -1,3 +1,4 @@
+import {contacts,validateContacts} from './meet.js'
 import {planner} from './agenda.js'
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
@@ -223,7 +224,7 @@ const recordConfig = {
 }
 function records(route) {
   const c=recordConfig[route]
-  return heading('Acompanhamento',c.title,c.desc,button('+ Adicionar','newRecord','primary'))+'<div class="grid">'+(data[c.key].map(x=>'<article class="listcard"><div class="sectionhead"><h2>'+esc(x.title)+'</h2>'+tag(x.status)+'</div><p>'+esc(x.person)+'</p>'+ (x.deadline?'<small>Prazo · '+fmt(x.deadline,{dateStyle:'short'})+'</small>':'')+'<p>'+esc(x.notes)+'</p>'+button('Editar','editRecord','',x.id)+'</article>').join('')||empty('Adicione o primeiro registro.'))+'</div>'
+  return heading('Acompanhamento',c.title,c.desc,button('+ Adicionar','newRecord','primary'))+'<div class="grid">'+(data[c.key].map(x=>'<article class="listcard"><div class="sectionhead"><h2>'+esc(x.title)+'</h2>'+tag(x.status)+'</div><p>'+esc(x.person)+'</p>'+ (x.deadline?'<small>Prazo · '+fmt(x.deadline,{dateStyle:'short'})+'</small>':'')+'<p>'+esc(x.notes)+'</p>'+(x.emails?'<p>'+contacts(x.emails).length+' contato(s)</p>':'')+'<div class="tools">'+button('Agendar reunião','scheduleMeeting','primary',c.key+'/'+x.id)+button('Editar','editRecord','',x.id)+'</div>'+'</article>').join('')||empty('Adicione o primeiro registro.'))+'</div>'
 }
 const getSheet = () => data.sheets[sheetSubject] ??= {activities:[],students:[]}
 let activePeriod=''
@@ -542,7 +543,8 @@ function editor(title,fields,onSave,onDelete,extra='',layout='') {
   $('#editor').onsubmit=async event=>{
     event.preventDefault()
     if(!questionDialog){
-      if(onSave(Object.fromEntries(new FormData(event.currentTarget)))===false)return
+      const result=onSave(Object.fromEntries(new FormData(event.currentTarget)))
+      if(result===false||(result?.then&&await result===false))return
       $('#dialog').close();save();render()
       if(!account.enabled)notify('Alterações salvas.')
       return
@@ -626,7 +628,11 @@ function editRecord(key) {
   const records=data[c.key],x=records.find(r=>r.id===key)??{}
   editor(key?'Editar '+c.single:'Cadastrar '+c.single,input('Título','title',x.title,'text','required')+
     input(c.person,'person',x.person)+select('Status','status',c.states.map(s=>[s,s]),x.status)+input('Prazo','deadline',x.deadline,'date')+
-    area('Informações e observações','notes',x.notes),v=>upsert(records,key,v),key?()=>dropItem(records,key):null)
+    area('E-mails dos participantes (separe por vírgula ou linha)','emails',x.emails)+
+    area('Informações e observações','notes',x.notes),v=>{
+      if(!validateContacts($('#fields [name=emails]')))return false
+      upsert(records,key,{...v,emails:contacts(v.emails).join(', ')})
+    },key?()=>dropItem(records,key):null)
 }
 function configureGrades() {
   const sheet=getSheet()
@@ -737,7 +743,7 @@ function filterBoard(key) {
   render()
   Array.from(document.querySelectorAll('.board-filter')).find(node=>node.dataset.id===key)?.focus()
 }
-const calendar=planner({read:()=>data,today:()=>now,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson})
+const calendar=planner({save,notify,read:()=>data,today:()=>now,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson})
 const agenda=()=>calendar.page()
 const account=createAccount({
   load:value=>{
