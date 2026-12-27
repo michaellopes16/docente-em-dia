@@ -1,4 +1,4 @@
-import {meetingFields,bindMeeting,invite,meetActions,meetLink} from './meet.js'
+import {replyPanel,meetingProgress,inviteSummary,meetingFields,bindMeeting,invite,meetActions,meetLink} from './meet.js'
 // Categorias da RAD do IFCE, anexos da Resolução 171/2024.
 const groups=[
  ['Aulas','Técnico ou licenciatura','Tecnologia, bacharelado ou pós','FIC de ensino'],
@@ -48,7 +48,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   let meeting
   const form=document.querySelector('#editor')
   editor(key?'Editar atividade':'Nova atividade',
-   '<div id="meetAccess">'+meetActions(a,esc)+(a.googleId&&!meetLink(a)?'<button type="button" class="btn primary" id="lookupMeet">Recuperar link do Meet</button><small> Use a conta que criou a reunião. Nenhum convite será enviado.</small>':'')+'<div role="status" id="lookupInfo"></div></div>'+
+   '<div id="meetAccess">'+meetActions(a,esc)+replyPanel(a,esc)+(a.googleId?'<button type="button" class="btn" id="lookupMeet">'+(meetLink(a)?'Atualizar respostas':'Recuperar link do Meet')+'</button><small> Use a conta que criou a reunião. Nenhum convite será enviado.</small>':'')+'<div role="status" id="lookupInfo"></div></div>'+
    input('Atividade','title',a.title,'text','required maxlength="140" pattern=".*\\S.*"')+
    select('Categoria do PIT / RIT','rad',items.slice(3).map(([k,v])=>[k,(k==='12.1'?'':k+' · ')+v]),a.rad)+
    input('Data','date',a.date??focus,'date','required')+timing(a,true)+
@@ -64,6 +64,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
      dialog.addEventListener('cancel',lock)
      buttons.forEach(el=>el.disabled=true)
      let entry
+     const existing=!!a.googleId,ui=meetingProgress()
      try{
       meeting.status.textContent='Autorize o Google Agenda…'
       const token=await meeting.authorize()
@@ -72,16 +73,17 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
       Object.assign(entry,v)
       entry.googleId??=id().replaceAll('-','')
       if(!key)(data.workEvents??=[]).push(entry)
-      meeting.status.textContent='Salvando a atividade…'
+      ui.progress('Salvando a atividade…')
       if(await save()===false)throw Error('Falha ao salvar. Nenhum convite solicitado.')
       meeting.status.textContent='Criando Meet e solicitando os convites…'
-      Object.assign(entry,await invite(entry,token,{onLink:async info=>{
+      Object.assign(entry,await invite(entry,token,{existing,progress:ui.progress,onLink:async info=>{
        Object.assign(entry,info)
        if(await save()===false)throw Error('Link disponível, mas não sincronizado. Salve a atividade novamente.')
       }}))
       if(await save()===false)throw Error('Convites solicitados, mas o link não foi sincronizado. Confira o Google Agenda.')
-      notify('Meet criado. Convites solicitados ao Google.')
+      await ui.finish(entry.invitePending?'Convites pendentes':'Reunião no Google Agenda',inviteSummary(entry),!entry.invitePending)
      }catch(err){
+      await ui.finish('Confira a reunião',err.message)
       if(entry){
        render()
        work(entry.id)
@@ -89,6 +91,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
       }else meeting.status.textContent=err.message
       return false
      }finally{
+      ui.close()
       buttons.forEach(el=>el.disabled=false)
       dialog.removeEventListener('cancel',lock)
      }
@@ -114,20 +117,24 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     const submit=form.querySelector('[type=submit]')
     const remove=form.querySelector('#remove')
     lookup.disabled=submit.disabled=remove.disabled=true
-    feedback.textContent='Consultando o evento no Google Agenda…'
+    const ui=meetingProgress()
     try{
      const token=await meeting.authorize()
-     const result=await invite(a,token,{lookup:true})
+     const result=await invite(a,token,{lookup:true,progress:ui.progress})
      if(read()!==data||!data.workEvents.includes(a))return
      Object.assign(a,result)
      const saved=await save()
+     const message=inviteSummary(a)+(saved===false?' Falha ao sincronizar. Salve a atividade novamente.':'')
+     await ui.finish(a.invitePending?'Convidados ausentes':'Consulta concluída',message,!a.invitePending&&saved!==false)
      if(lookup.isConnected){
-      lookup.parentElement.innerHTML=meetActions(a,esc)+'<p role="status">'+(saved===false?'Salve novamente para sincronizar o link.':'Link recuperado sem reenviar convites.')+(a.invitePending?' Há convidados pendentes.':'')+'</p>'
-      if(!a.invitePending){const check=form.querySelector('#withMeet');check.checked=false;check.onchange();check.closest('label').remove()}
+      const current=new FormData(form)
+      work(a.id)
+      for(const [key,val] of current)if(form.elements.namedItem(key))form.elements.namedItem(key).value=val
+      form.querySelector('#lookupInfo').textContent=message
      }
      render()
-    }catch(err){feedback.textContent=err.message}
-    finally{lookup.disabled=submit.disabled=remove.disabled=false}
+    }catch(err){await ui.finish('Não foi possível consultar',err.message);feedback.textContent=err.message}
+    finally{ui.close();lookup.disabled=submit.disabled=remove.disabled=false}
    }
  }
  const short=d=>fmt(d,{day:'2-digit',month:'short'})
