@@ -25,15 +25,16 @@ function authorize(){
  return new Promise((resolve,reject)=>{
   const fail=()=>reject(Error('Autorização não concluída. Permita pop-ups e autorize o Google Agenda.'))
   if(!window.google?.accounts?.oauth2){loadGoogle();reject(Error('Aguarde o Google carregar e tente novamente.'));return}
+  const timer=setTimeout(fail,120000)
   window.google.accounts.oauth2.initTokenClient({client_id:clientId,scope,include_granted_scopes:false,
-   callback:r=>r.access_token?resolve(r.access_token):fail(),error_callback:fail}).requestAccessToken()
+   callback:r=>{clearTimeout(timer);r.access_token?resolve(r.access_token):fail()},error_callback:()=>{clearTimeout(timer);fail()}}).requestAccessToken()
  })
 }
 export function meetLink(event){
  const links=[event.meetUrl,event.hangoutLink,...(event.conferenceData?.entryPoints??[]).filter(x=>x.entryPointType==='video').map(x=>x.uri)]
  return links.find(url=>typeof url==='string'&&/^https:\/\/meet\.google\.com\/[a-z0-9-]+(?:[?#][^\s]*)?$/i.test(url))||''
 }
-export async function invite(entry,token,{lookup=false,onLink}={}){
+export async function invite(entry,token,{lookup=false,onLink,progress=()=>{},existing=false}={}){
 
  const uid=entry.googleId
  if(!/^[0-9a-f]{32}$/.test(uid))throw Error('Identificador inválido.')
@@ -46,25 +47,80 @@ export async function invite(entry,token,{lookup=false,onLink}={}){
  }
  const instant=t=>({dateTime:entry.date+'T'+t+':00',timeZone:'America/Sao_Paulo'})
  const request=()=>({createRequest:{requestId:crypto.randomUUID(),conferenceSolutionKey:{type:'hangoutsMeet'}}})
- let event=lookup||entry.meetUrl?await api('/'+uid):await api('?conferenceDataVersion=1','POST',{id:uid,summary:entry.title,start:instant(entry.start),end:instant(entry.end),conferenceData:request(),guestsCanInviteOthers:false,guestsCanSeeOtherGuests:false})
+ const attendees=contacts(entry.guests).map(email=>({email}))
+ const creating=!lookup&&!existing&&!entry.meetUrl
+ progress(creating?'Criando a sala e solicitando os convites…':'Consultando a reunião…')
+ let event=!creating?await api('/'+uid):await api('?conferenceDataVersion=1&sendUpdates=all','POST',{attendees,id:uid,summary:entry.title,start:instant(entry.start),end:instant(entry.end),conferenceData:request(),guestsCanInviteOthers:false,guestsCanSeeOtherGuests:false})
  if(event.status==='cancelled')throw Error('Evento cancelado no Google Agenda.')
  if(!lookup&&event.conferenceData?.createRequest?.status?.statusCode==='failure')
   event=await api('/'+uid+'?conferenceDataVersion=1','PATCH',{conferenceData:request()},event.etag)
  for(let i=0;i<10&&!meetLink(event);i++){
   if(event.conferenceData?.createRequest?.status?.statusCode==='failure')break
+  progress('Aguardando o link do Meet…')
   await sleep(1000)
   event=await api('/'+uid)
  }
  const url=meetLink(event)
- if(!url||event.status==='cancelled')throw Error('Link ainda indisponível. Tente recuperar novamente em alguns instantes.')
- const attendees=contacts(entry.guests).map(email=>({email}))
- const missing=attendees.filter(a=>!event.attendees?.some(x=>x.email?.toLowerCase()===a.email))
- const info={meetUrl:url,calendarUrl:event.htmlLink||'',invitePending:missing.length>0}
- if(lookup)return info
+ if(!url||event.status==='cancelled')throw Error('O link ainda não está disponível. Consulte a reunião antes de tentar enviar novamente.')
+ const info={meetUrl:url,calendarUrl:event.htmlLink||'',invitePending:true,replies:null,missingGuests:[]}
  if(onLink)await onLink(info)
- if(missing.length)
+ progress('Conferindo os convidados no Google Agenda…')
+ const missingFrom=event=>attendees.filter(a=>!event.attendees?.some(x=>x.email?.toLowerCase()===a.email))
+ if(creating)event=await api('/'+uid)
+ if(event.status==='cancelled')throw Error('Evento cancelado no Google Agenda.')
+ const missing=missingFrom(event)
+ if(!creating&&!lookup&&missing.length){
+  if(event.attendeesOmitted)throw Error('Lista incompleta no Google. Confira o evento antes de atualizar.')
+  progress('Adicionando os participantes ausentes…')
   await api('/'+uid+'?sendUpdates=all&conferenceDataVersion=1','PATCH',{attendees:[...(event.attendees||[]),...missing]},event.etag)
- return {...info,invitePending:false}
+  event=await api('/'+uid)
+ }
+ const absent=missingFrom(event).map(a=>a.email)
+ const replies=attendees.map(({email})=>{
+  const guest=event.attendees?.find(x=>x.email?.toLowerCase()===email)
+  return {email,state:guest?(guest.organizer?'organizer':guest.responseStatus||'needsAction'):'missing'}
+ })
+ return {...info,invitePending:absent.length>0,missingGuests:absent,replies,checkedAt:new Date().toISOString()}
+}
+const states=new Map([['accepted','Aceitou'],['declined','Recusou'],['tentative','Talvez'],['needsAction','Sem resposta'],['missing','Fora da lista'],['organizer','Organizador']])
+export function replyPanel(a,esc){
+ if(!a.googleId)return ''
+ if(!Array.isArray(a.replies))return '<p>Consulte o Google Agenda para ver as respostas dos convidados.</p>'
+ const stamp=new Date(a.checkedAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+ return '<section class="meet-replies"><h3>Respostas dos convidados</h3>'+
+  a.replies.map(r=>'<div><span>'+esc(r.email)+'</span><b data-state="'+esc(r.state)+'">'+(states.get(r.state)||'Não informado')+'</b></div>').join('')+
+  '<small>Consulta em '+esc(stamp)+'. Sem resposta não confirma a entrega do e-mail.</small></section>'
+}
+export function meetingProgress(){
+ const panel=document.createElement('dialog')
+ panel.className='meet-feedback'
+ panel.setAttribute('aria-labelledby','meetHeading')
+ panel.innerHTML='<div class="meet-symbol" aria-hidden="true"></div><h2 id="meetHeading">Google Meet</h2><p role="status"></p><button type="button" class="btn primary" hidden>Entendi</button>'
+ document.body.append(panel)
+ const text=panel.querySelector('p'),btn=panel.querySelector('button')
+ const progress=message=>{text.textContent=message}
+ progress('Autorize o acesso na janela do Google…')
+ panel.oncancel=e=>e.preventDefault()
+ panel.showModal()
+ return {progress,close:()=>panel.remove(),finish(title,message,ok=false){
+  panel.dataset.result=ok?'success':'warning'
+  panel.querySelector('h2').textContent=title
+  panel.querySelector('.meet-symbol').textContent=ok?'✓':'!'
+  progress(message)
+  btn.hidden=false
+  btn.focus()
+  return new Promise(resolve=>{
+   panel.oncancel=null
+   panel.onclose=()=>{panel.remove();resolve()}
+   btn.onclick=()=>panel.close()
+  })
+ }}
+}
+export function inviteSummary(entry){
+ const emails=contacts(entry.guests)
+ const missing=entry.missingGuests||[]
+ return (emails.length-missing.length)+' de '+emails.length+' endereços na lista do Google Agenda.'+
+  (missing.length?' Ausentes: '+missing.join(', ')+'. Use a opção de enviar convites pendentes.':' A entrega na caixa de entrada não é confirmada pelo Google Agenda.')
 }
 export function meetActions(a,esc){
  const url=meetLink(a)
@@ -103,7 +159,7 @@ export function bindMeeting(data,a,form){
  }
  choice.onchange=fill
  if(!a.id&&a.source)fill()
- if(a.googleId){choice.disabled=true;guests.readOnly=true;if(!a.meetUrl||a.invitePending)loadGoogle()}
+ if(a.googleId){choice.disabled=true;guests.readOnly=true;loadGoogle()}
  if(check){
   check.onchange=()=>{
    if(check.checked)loadGoogle()
