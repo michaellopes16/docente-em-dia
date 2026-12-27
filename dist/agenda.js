@@ -1,4 +1,4 @@
-import {meetingFields,bindMeeting,invite} from './meet.js'
+import {meetingFields,bindMeeting,invite,meetActions,meetLink} from './meet.js'
 // Categorias da RAD do IFCE, anexos da Resolução 171/2024.
 const groups=[
  ['Aulas','Técnico ou licenciatura','Tecnologia, bacharelado ou pós','FIC de ensino'],
@@ -48,6 +48,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   let meeting
   const form=document.querySelector('#editor')
   editor(key?'Editar atividade':'Nova atividade',
+   '<div id="meetAccess">'+meetActions(a,esc)+(a.googleId&&!meetLink(a)?'<button type="button" class="btn primary" id="lookupMeet">Recuperar link do Meet</button><small> Use a conta que criou a reunião. Nenhum convite será enviado.</small>':'')+'<div role="status" id="lookupInfo"></div></div>'+
    input('Atividade','title',a.title,'text','required maxlength="140" pattern=".*\\S.*"')+
    select('Categoria do PIT / RIT','rad',items.slice(3).map(([k,v])=>[k,(k==='12.1'?'':k+' · ')+v]),a.rad)+
    input('Data','date',a.date??focus,'date','required')+timing(a,true)+
@@ -74,11 +75,15 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
       meeting.status.textContent='Salvando a atividade…'
       if(await save()===false)throw Error('Falha ao salvar. Nenhum convite solicitado.')
       meeting.status.textContent='Criando Meet e solicitando os convites…'
-      Object.assign(entry,await invite(entry,token))
+      Object.assign(entry,await invite(entry,token,{onLink:async info=>{
+       Object.assign(entry,info)
+       if(await save()===false)throw Error('Link disponível, mas não sincronizado. Salve a atividade novamente.')
+      }}))
       if(await save()===false)throw Error('Convites solicitados, mas o link não foi sincronizado. Confira o Google Agenda.')
       notify('Meet criado. Convites solicitados ao Google.')
      }catch(err){
       if(entry){
+       render()
        work(entry.id)
        document.querySelector('#meetStatus').textContent=err.message
       }else meeting.status.textContent=err.message
@@ -103,6 +108,27 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     if(source)location.hash='agenda'
    },key?()=>dropItem(data.workEvents,key):null)
    meeting=bindMeeting(data,a,form)
+   const lookup=form.querySelector('#lookupMeet')
+   if(lookup)lookup.onclick=async()=>{
+    const feedback=form.querySelector('#lookupInfo')
+    const submit=form.querySelector('[type=submit]')
+    const remove=form.querySelector('#remove')
+    lookup.disabled=submit.disabled=remove.disabled=true
+    feedback.textContent='Consultando o evento no Google Agenda…'
+    try{
+     const token=await meeting.authorize()
+     const result=await invite(a,token,{lookup:true})
+     if(read()!==data||!data.workEvents.includes(a))return
+     Object.assign(a,result)
+     const saved=await save()
+     if(lookup.isConnected){
+      lookup.parentElement.innerHTML=meetActions(a,esc)+'<p role="status">'+(saved===false?'Salve novamente para sincronizar o link.':'Link recuperado sem reenviar convites.')+(a.invitePending?' Há convidados pendentes.':'')+'</p>'
+      if(!a.invitePending){const check=form.querySelector('#withMeet');check.checked=false;check.onchange();check.closest('label').remove()}
+     }
+     render()
+    }catch(err){feedback.textContent=err.message}
+    finally{lookup.disabled=submit.disabled=remove.disabled=false}
+   }
  }
  const short=d=>fmt(d,{day:'2-digit',month:'short'})
  function card(x,style=''){
@@ -147,6 +173,9 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   const total=events.filter(x=>x.status!=='cancel').reduce((n,x)=>n+duration(x),0)
   return heading('Planejamento docente','Agenda','',button('+ Atividade','agNew')+button('+ Nova aula','agLesson','primary'))+tabs+
    '<section class="panel ag-panel"><div class="ag-controls">'+button('Hoje','agToday')+'<button class="btn" aria-label="Anterior" data-action="agPrev">‹</button>'+input('','agDate',focus,'date','aria-label="Ir para data"')+'<button class="btn" aria-label="Próximo" data-action="agNext">›</button><strong>'+short(start)+(days.length>1?' – '+short(days.at(-1)):'')+'</strong><select aria-label="Filtrar atividades" id="agKind">'+options([['','Todas as atividades'],...groups.map(([name],i)=>[String(i+1),name])],kind)+'</select></div>'+
+   events.filter(x=>!x.lesson&&x.googleId&&x.status!=='cancel').map(x=>
+    '<div class="ag-controls" style="background:#f0f7f2;padding:10px;border-radius:12px"><b>'+esc(short(x.date)+' · '+x.start+' · '+x.title)+'</b>'+
+    (meetLink(x)?meetActions(x,esc):button('Recuperar link do Meet','workEvent','',x.id))+'</div>').join('')+
    '<div class="ag-key"><span>Planejamento pendente</span> · '+events.filter(x=>x.lesson).length+' aula(s) · '+hours(total)+' com horário</div>'+
    (mode==='list'?days.map(d=>{const xs=events.filter(x=>x.date===d);return xs.length?'<h3>'+fmt(d,{weekday:'long',day:'numeric',month:'long'})+'</h3>'+xs.map(x=>card(x)).join(''):''}).join('')||'<p>Nenhuma atividade nesta semana.</p>':grid(days,events))+'</section>'
  }
