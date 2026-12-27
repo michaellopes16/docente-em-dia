@@ -285,3 +285,37 @@ dialog.bank-question-dialog { width: min(740px, calc(100% - 24px)); }
 .grades-scroll .grouped th{box-shadow:inset 4px 0 var(--team)}
 #fields .team-color{height:48px;padding:4px;cursor:pointer}
 @media(max-width:700px){.team-tools label{margin-left:0}.team-tools{gap:8px}.team-tools .btn{flex:1 0 100%}}
+
+/* Agenda docente */
+.ag-tabs,.ag-controls,.ag-key{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.ag-tabs .btn[aria-pressed=true]{background:var(--green);color:white}
+.ag-tabs .btn:last-child,.ag-controls select{margin-left:auto}
+.ag-panel{min-width:0}
+.ag-controls select,.ag-controls input{width:auto;max-width:100%}
+.ag-controls strong{font-size:1.1rem;margin-left:8px}
+.ag-key{font-size:.87rem;color:var(--muted)}
+.ag-key span:before{content:"";display:inline-block;width:18px;height:12px;border:1.5px dashed var(--green);border-radius:4px;margin-right:6px;vertical-align:middle}
+.ag-scroll{overflow:auto;max-height:69vh;border:1px solid var(--line);border-radius:14px}
+.ag-grid{display:grid;grid-template-columns:54px repeat(var(--days),minmax(120px,1fr));font-size:14px}
+.ag-grid>*{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.ag-grid>:nth-child(-n+8):has(>[data-action=agDay]),.ag-grid>strong{position:sticky;top:0;background:white;z-index:2;text-align:center;padding:6px}
+.ag-grid>strong{padding:16px 3px}
+.ag-grid>small{padding:8px}
+.ag-grid .btn{background:none;border:none;padding:8px;text-transform:capitalize}
+.ag-grid .ag-now,.ag-grid .ag-now:has(>.btn){background:#f1f9ee}
+.ag-now .btn{background:#204d3e;color:white}
+.ag-scale small{display:block;height:84px;text-align:center;color:var(--muted);padding-top:3px}
+.ag-track{height:var(--height);position:relative;background:repeating-linear-gradient(transparent 0 41px,#f2f4f2 41px 42px,transparent 42px 83px,#dfe6df 83px 84px)}
+.ag-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;overflow:auto;width:100%;font:inherit;line-height:1.22;gap:3px;background:color-mix(in srgb,var(--tone) 16%,white);border:1px solid white;border-left:4px solid var(--tone);color:var(--tone);border-radius:9px;padding:6px 7px;cursor:pointer;margin:3px 0;overflow-wrap:anywhere}
+.ag-card>*{flex:none;max-width:100%}
+.ag-track .ag-card{position:absolute;margin:0;font-size:13px;scrollbar-width:thin}
+.ag-card:hover,.ag-card:focus-visible{outline:2px solid var(--tone);outline-offset:-2px}
+.ag-card.ag-pending,.row.ag-pending{border:2px dashed var(--tone,#287859);background:rgba(47,143,100,.045)}
+.ag-cancel{text-decoration:line-through}
+.ag-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ag-pair input,.ag-pair label{min-width:0;max-width:100%}
+#agSummary input{width:84px}#agSummary td{padding:6px;white-space:normal}#agSummary table{min-width:0}
+.ag-paper{display:none}
+@media print{body>.ag-paper{display:block!important;font:11pt/1.4 sans-serif;color:black;overflow-wrap:anywhere}.ag-paper table{min-width:0;width:100%}.ag-paper tr,.ag-paper p{break-inside:avoid}}
+@media(max-width:700px){.ag-tabs .btn{font-size:13px;padding:8px}.ag-tabs .btn:last-child,.ag-controls select{margin:0}.ag-controls select{width:100%}.ag-controls strong{display:none}.ag-controls{gap:4px}.ag-controls .btn{padding:8px}.ag-controls input{width:135px;padding:6px}.ag-panel{padding:10px}}
+@media print{body:has(.ag-paper) dialog::backdrop{background:transparent!important}}
