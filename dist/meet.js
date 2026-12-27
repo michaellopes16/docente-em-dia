@@ -84,7 +84,7 @@ export function meetingFields(data,a,esc,options,area){
  return '<fieldset style="min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px"><legend>Participantes e Google Meet</legend>'+
  '<label>Vincular a<select name="source">'+options(choices,a.source)+'</select></label>'+
  area('E-mails dos convidados (separe por vírgula ou linha)','guests',a.guests)+
- (url?'<p style="overflow-wrap:anywhere">'+esc(url)+'</p>'+(/^https:\/\/(calendar|www)\.google\.com\//.test(a.calendarUrl)?'<a target="_blank" rel="noopener" href="'+esc(a.calendarUrl)+'">Google Agenda</a>':'')+'<p>Alterações locais não atualizam o evento no Google.</p>':'')+
+ (url?'<p style="overflow-wrap:anywhere"><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" style="color:var(--green);text-decoration:underline;text-underline-offset:3px">'+esc(url)+'</a></p>'+(/^https:\/\/(calendar|www)\.google\.com\//.test(a.calendarUrl)?'<a target="_blank" rel="noopener" href="'+esc(a.calendarUrl)+'">Google Agenda</a>':'')+'<p>Alterações locais não atualizam o evento no Google.</p>':'')+
  (url&&!a.invitePending?'': '<label style="display:flex;gap:8px;align-items:center"><input id="withMeet" style="width:20px;height:20px" type="checkbox" ' +(!clientId?'disabled':'')+'> '+(a.googleId?'Verificar e enviar convites pendentes':'Criar Meet e enviar convites ao salvar')+'</label><small>'+(clientId?'Horário de Brasília. O Google enviará título, horário e link aos e-mails acima.':'O administrador precisa configurar o Google Agenda. Você já pode salvar os participantes.')+'</small>')+
  '<p id="meetStatus" role="status"></p></fieldset>'
 }
