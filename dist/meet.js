@@ -1,5 +1,5 @@
 // O ID OAuth Web é público. Nunca coloque o segredo do cliente no navegador.
-const clientId=''
+const clientId='333746365144-h4a70fg70al4hgmfj7d3hfm21pvn7beb.apps.googleusercontent.com'
 const scope='https://www.googleapis.com/auth/calendar.events.owned'
 const base='https://www.googleapis.com/calendar/v3/calendars/primary/events'
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
