@@ -1,3 +1,4 @@
+import {planner} from './agenda.js'
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
 import {addValidationExam} from './validation-exam.js'
 import {profileImage,profilePage,bindProfile} from './profile.js'
@@ -111,7 +112,7 @@ async function generateIdeas(key, trigger) {
 }
 
 function lessonRow(a) {
-  return '<article class="row" draggable="true" data-lesson="'+esc(a.id)+'"><span class="grip" aria-hidden="true">⠿</span><div class="date">'+fmt(a.date,{day:'2-digit'})+'<small>'+fmt(a.date,{month:'short'})+'</small></div><button type="button" class="topic" data-action="editLesson" data-id="'+esc(a.id)+'"><strong>'+esc(a.title)+'</strong><small>'+fmt(a.date,{weekday:'short',year:'numeric'})+'</small></button>'+tag(a.status)+'<button type="button" class="icon" data-action="move" data-id="'+esc(a.id)+'" aria-label="Remanejar '+esc(a.title)+'">↕</button></article>'
+  return '<article class="row '+(a.status==='pending'?'ag-pending':'')+'" draggable="true" data-lesson="'+esc(a.id)+'"><span class="grip" aria-hidden="true">⠿</span><div class="date">'+fmt(a.date,{day:'2-digit'})+'<small>'+fmt(a.date,{month:'short'})+'</small></div><button type="button" class="topic" data-action="editLesson" data-id="'+esc(a.id)+'"><strong>'+esc(a.title)+'</strong><small>'+fmt(a.date,{weekday:'short',year:'numeric'})+'</small></button>'+tag(a.status)+'<button type="button" class="icon" data-action="move" data-id="'+esc(a.id)+'" aria-label="Remanejar '+esc(a.title)+'">↕</button></article>'
 }
 function subjectBoard(s, lessons) {
   const shown=lessons.filter(a=>!statusFilter||a.status===statusFilter)
@@ -196,7 +197,7 @@ async function toggleLessonAlerts(_,trigger){
   }catch{status.textContent='Não foi possível salvar a configuração dos avisos. Tente novamente.'}
   finally{trigger.disabled=false}
 }
-function agenda() {
+function boards() {
   const all=byDate(data.lessons)
   const visible=key=>!selectedSubjects.size||selectedSubjects.has(key)
   const boards=data.subjects.filter(s=>visible(s.id))
@@ -579,16 +580,16 @@ function upsert(items,key,values) {
 function dropItem(items,key) {
   items.splice(items.findIndex(x=>x.id===key),1)
 }
-function editLesson(key, defaultSubject='') {
+function editLesson(key, defaultSubject='', date=now) {
   if(!data.subjects.length){notify('Cadastre uma disciplina antes de criar a aula.');location.hash='disciplinas';return}
   const a=data.lessons.find(x=>x.id===key)??{}
-  const dates = input('Data da aula','date',a.date??now,'date','required')
+  const dates = input('Data da aula','date',a.date??date,'date','required')+calendar.lessonFields(a)
   editor(key?'Editar aula':'Nova aula',input('Assunto','title',a.title,'text','required maxlength="140"')+
     select('Disciplina','subject',subjectOptions(),a.subject??defaultSubject)+dates+select('Status','status',Object.entries(statuses),a.status)+
     area('Resumo e objetivos','content',a.content)+input('Link da aula','lessonLink',a.lessonLink,'url')+
     input('Link de materiais complementares','materials',a.materials,'url')+input('Link de exercícios','exercises',a.exercises,'url')+
     (key?links(a)+'<div class="next panel"><h3>Sugestões de aula</h3>'+aiSuggestions(a)+'</div>':''),
-    values=>{if(['lessonLink','materials','exercises'].some(k=>values[k]&&!safeUrl(values[k]))){notify('Use links com https:// ou http://.');return false}upsert(data.lessons,key,values)},
+    values=>{if(!calendar.valid(values))return false;if(['lessonLink','materials','exercises'].some(k=>values[k]&&!safeUrl(values[k]))){notify('Use links com https:// ou http://.');return false}upsert(data.lessons,key,values)},
     key?()=>dropItem(data.lessons,key):null,key?button('Remanejar','move','',key):'')
 }
 function assignMove(from,to) {
@@ -736,22 +737,24 @@ function filterBoard(key) {
   render()
   Array.from(document.querySelectorAll('.board-filter')).find(node=>node.dataset.id===key)?.focus()
 }
+const calendar=planner({read:()=>data,today:()=>now,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson})
+const agenda=()=>calendar.page()
 const account=createAccount({
   load:value=>{
     data=value??{subjects:[],lessons:[],advising:[],projects:[],sheets:{}}
-    selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
+    calendar.reset();selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
   },
   read:()=>data, render, notify, esc
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
-const actions={newTeam:()=>editTeam(''),editTeam,teamGrade,...examsFeature.actions(render,save),
+const actions={...calendar.actions,newTeam:()=>editTeam(''),editTeam,teamGrade,...examsFeature.actions(render,save),
   lessonReminderSettings,toggleLessonAlerts,closeLessonReminders:()=>$('#dialog').close(),
   reloadAdmin:loadAdmin,
   blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),
   revokeCode:label=>adminOperation('revoke-code',{label}),
   copyIssued:async()=>{try{await navigator.clipboard.writeText(issuedCode);notify('Código copiado.')}catch{$('#issuedCode').select()}},
   logout:()=>{examsFeature.stopCamera();return account.logout()},newLesson:()=>editLesson('',selectedSubjects.size===1?[...selectedSubjects][0]:''),boardLesson:key=>editLesson('',key),filterBoard,generateIdeas,editLesson:key=>editLesson(key),move:moveDialog,newSubject:()=>editSubject(''),editSubject,
-  subjectAgenda:key=>{selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
+  subjectAgenda:key=>{calendar.board();selectedSubjects.clear();selectedSubjects.add(key);statusFilter='';location.hash='agenda'},
   newRecord:()=>editRecord(''),editRecord,newActivity:()=>editActivity(''),editActivity,configureGrades,newPeriod:()=>editPeriod(''),editPeriod,newStudent:()=>editStudent(''),editStudent,csv:exportCsv,importStudents}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)actions[target.dataset.action]?.(target.dataset.id,target)})
 $('.skip-link').addEventListener('click',event=>{event.preventDefault();$('#main-content').focus()})
@@ -759,6 +762,7 @@ $('#close').onclick=()=>$('#dialog').close()
 document.addEventListener('change',e=>{
   const target=e.target
   if(route()==='provas')void examsFeature.change(target,render)
+  calendar.change(target)
   if(target.id==='statusFilter'){statusFilter=target.value;render()}
   if(target.id==='sheetSubject'){sheetSubject=target.value;activePeriod='';render()}
   if(target.id==='gradePeriod'){activePeriod=target.value;render()}
