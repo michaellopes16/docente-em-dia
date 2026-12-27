@@ -29,40 +29,63 @@ function authorize(){
    callback:r=>r.access_token?resolve(r.access_token):fail(),error_callback:fail}).requestAccessToken()
  })
 }
-export async function invite(entry,token){
+export function meetLink(event){
+ const links=[event.meetUrl,event.hangoutLink,...(event.conferenceData?.entryPoints??[]).filter(x=>x.entryPointType==='video').map(x=>x.uri)]
+ return links.find(url=>typeof url==='string'&&/^https:\/\/meet\.google\.com\/[a-z0-9-]+(?:[?#][^\s]*)?$/i.test(url))||''
+}
+export async function invite(entry,token,{lookup=false,onLink}={}){
+
  const uid=entry.googleId
  if(!/^[0-9a-f]{32}$/.test(uid))throw Error('Identificador inválido.')
  async function api(path,method='GET',body,etag){
   const res=await fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)})
   if(res.status===409&&method==='POST')return api('/'+uid)
+  if(res.status===404)throw Error('Evento não encontrado. Use a conta Google que criou a reunião.')
   if(!res.ok)throw Error(res.status===403?'O Google recusou o acesso. Confira as permissões do Agenda e do Meet.':'Não foi possível confirmar a operação no Google. Reabra a atividade para consultar o envio.')
   return res.json()
  }
  const instant=t=>({dateTime:entry.date+'T'+t+':00',timeZone:'America/Sao_Paulo'})
  const request=()=>({createRequest:{requestId:crypto.randomUUID(),conferenceSolutionKey:{type:'hangoutsMeet'}}})
- let event=await api('?conferenceDataVersion=1','POST',{id:uid,summary:entry.title,start:instant(entry.start),end:instant(entry.end),conferenceData:request(),guestsCanInviteOthers:false,guestsCanSeeOtherGuests:false})
+ let event=lookup||entry.meetUrl?await api('/'+uid):await api('?conferenceDataVersion=1','POST',{id:uid,summary:entry.title,start:instant(entry.start),end:instant(entry.end),conferenceData:request(),guestsCanInviteOthers:false,guestsCanSeeOtherGuests:false})
  if(event.status==='cancelled')throw Error('Evento cancelado no Google Agenda.')
- if(event.conferenceData?.createRequest?.status?.statusCode==='failure')
+ if(!lookup&&event.conferenceData?.createRequest?.status?.statusCode==='failure')
   event=await api('/'+uid+'?conferenceDataVersion=1','PATCH',{conferenceData:request()},event.etag)
- for(let i=0;i<10&&!event.hangoutLink;i++){
+ for(let i=0;i<10&&!meetLink(event);i++){
   if(event.conferenceData?.createRequest?.status?.statusCode==='failure')break
   await sleep(1000)
   event=await api('/'+uid)
  }
- if(!/^https:\/\/meet\.google\.com\//.test(event.hangoutLink))throw Error('Meet ainda indisponível. Nenhum novo convite enviado. Tente novamente na atividade.')
+ const url=meetLink(event)
+ if(!url||event.status==='cancelled')throw Error('Link ainda indisponível. Tente recuperar novamente em alguns instantes.')
  const attendees=contacts(entry.guests).map(email=>({email}))
- if(!attendees.every(a=>event.attendees?.some(x=>x.email.toLowerCase()===a.email)))
-  await api('/'+uid+'?sendUpdates=all&conferenceDataVersion=1','PATCH',{attendees},event.etag)
- return {meetUrl:event.hangoutLink,calendarUrl:event.htmlLink||''}
+ const missing=attendees.filter(a=>!event.attendees?.some(x=>x.email?.toLowerCase()===a.email))
+ const info={meetUrl:url,calendarUrl:event.htmlLink||'',invitePending:missing.length>0}
+ if(lookup)return info
+ if(onLink)await onLink(info)
+ if(missing.length)
+  await api('/'+uid+'?sendUpdates=all&conferenceDataVersion=1','PATCH',{attendees:[...(event.attendees||[]),...missing]},event.etag)
+ return {...info,invitePending:false}
 }
+export function meetActions(a,esc){
+ const url=meetLink(a)
+ return url?'<div class="tools"><a class="btn primary" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Entrar no Meet</a><button type="button" class="btn" data-copy-meet="'+esc(url)+'">Copiar link</button></div>':''
+}
+document.addEventListener('click',async e=>{
+ const btn=e.target.closest('[data-copy-meet]')
+ if(!btn)return
+ const url=meetLink({meetUrl:btn.dataset.copyMeet})
+ if(!url)return
+ try{await navigator.clipboard.writeText(url);btn.textContent='Link copiado';setTimeout(()=>btn.textContent='Copiar link',2200)}
+ catch{window.prompt('Copie o link da reunião',url)}
+})
 export function meetingFields(data,a,esc,options,area){
  const choices=[['','Convidados avulsos'],...['advising','projects'].flatMap(k=>data[k].map(x=>[k+'/'+x.id,(k==='advising'?'Orientação':'Projeto')+' · '+x.title]))]
- const sent=/^https:\/\/meet\.google\.com\//.test(a.meetUrl)
+ const url=meetLink(a)
  return '<fieldset style="min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px"><legend>Participantes e Google Meet</legend>'+
  '<label>Vincular a<select name="source">'+options(choices,a.source)+'</select></label>'+
  area('E-mails dos convidados (separe por vírgula ou linha)','guests',a.guests)+
- (sent?'<p><a class="btn primary" target="_blank" rel="noopener" href="'+esc(a.meetUrl)+'">Entrar no Meet</a> '+(/^https:\/\/(calendar|www)\.google\.com\//.test(a.calendarUrl)?'<a target="_blank" rel="noopener" href="'+esc(a.calendarUrl)+'">Google Agenda</a>':'')+'</p><p>Convites solicitados. Mudanças e exclusões locais não alteram o evento no Google.</p>':
- '<label style="display:flex;gap:8px;align-items:center"><input id="withMeet" style="width:20px;height:20px" type="checkbox" '+(a.googleId?'checked ':'')+(!clientId?'disabled':'')+'> Criar Meet e enviar convites ao salvar</label><small>'+(clientId?'Horário de Brasília. O Google enviará título, horário e link aos e-mails acima.':'O administrador precisa configurar o Google Agenda. Você já pode salvar os participantes.')+'</small>')+
+ (url?'<p style="overflow-wrap:anywhere">'+esc(url)+'</p>'+(/^https:\/\/(calendar|www)\.google\.com\//.test(a.calendarUrl)?'<a target="_blank" rel="noopener" href="'+esc(a.calendarUrl)+'">Google Agenda</a>':'')+'<p>Alterações locais não atualizam o evento no Google.</p>':'')+
+ (url&&!a.invitePending?'': '<label style="display:flex;gap:8px;align-items:center"><input id="withMeet" style="width:20px;height:20px" type="checkbox" ' +(!clientId?'disabled':'')+'> '+(a.googleId?'Verificar e enviar convites pendentes':'Criar Meet e enviar convites ao salvar')+'</label><small>'+(clientId?'Horário de Brasília. O Google enviará título, horário e link aos e-mails acima.':'O administrador precisa configurar o Google Agenda. Você já pode salvar os participantes.')+'</small>')+
  '<p id="meetStatus" role="status"></p></fieldset>'
 }
 export function bindMeeting(data,a,form){
@@ -80,7 +103,7 @@ export function bindMeeting(data,a,form){
  }
  choice.onchange=fill
  if(!a.id&&a.source)fill()
- if(a.googleId){choice.disabled=true;guests.readOnly=true}
+ if(a.googleId){choice.disabled=true;guests.readOnly=true;if(!a.meetUrl||a.invitePending)loadGoogle()}
  if(check){
   check.onchange=()=>{
    if(check.checked)loadGoogle()
