@@ -339,3 +339,28 @@ dialog.meet-feedback{width:min(390px,92vw);padding:32px 24px;border:0;border-rad
 .meet-replies [data-state=declined],.meet-replies [data-state=missing]{background:#ffebea;color:#892538}
 .meet-replies [data-state=tentative]{background:#fff1d4;color:#774e04}
 .meet-replies small{display:block;margin-top:8px;color:var(--muted)}
+#editor:has(#agSummary) #actions{flex-wrap:wrap}
+#editor:has(#agSummary) summary{cursor:pointer;font-weight:650;margin:12px 0}
+@media print{
+ body>.rad-report{font:10.5pt/1.25 Arial,sans-serif!important;color:#111}
+ .rad-report p{margin:6pt 0;white-space:pre-wrap}
+ .rad-report :is(.section,.institution,.title,.break,.center){text-align:center;break-after:avoid}
+ .rad-report :is(.section,.institution,.title,.break){font-weight:bold;font-size:12pt}
+ .rad-report .title{font-size:14pt}
+ .rad-report .note{font-size:9pt}
+ .rad-report .break{break-before:page}
+ body>.rad-report table{border-collapse:collapse;table-layout:fixed;margin:8pt 0;font-size:10pt}
+ body>.rad-report td{white-space:pre-wrap;overflow-wrap:anywhere;padding:4pt;border:1px solid #555;vertical-align:middle}
+ .rad-report tr:is(.sum,.head,.band),.rad-report table:not(:has(thead)) td:first-child{background:#eee;font-weight:bold;print-color-adjust:exact}
+ .rad-report .head,.rad-report .band,.rad-report table:has(thead) td:is(:first-child,:last-child){text-align:center}
+ .rad-report .head,.rad-report .band{break-after:avoid}
+ .rad-report .sum{break-before:avoid}
+ body>.rad-report table:has(col:nth-child(5)) td{font-size:8.5pt;text-align:center;padding:4pt 2pt}
+}
+#agSummary .auto-tag{display:block;color:#17604c;font-weight:650}
+#agSummary #autoNote{padding:12px;border-radius:10px;background:#eef6ee;font-size:.9rem}
+#agSummary input::placeholder{opacity:1;color:#354942}
+#agSummary #restoreLoad{margin:10px 0}
+#editor:has(#agSummary) #actions .btn{min-width:0;white-space:normal}
+@media print{.rad-report .section{break-after:avoid-page}.rad-report table:has(col:nth-child(5)){break-inside:avoid-page}body>.rad-report td{padding:3pt}}
+@media print{body>.rad-report table{margin:5pt 0}body>.rad-report td{padding:2.5pt}.rad-report .break{break-before:page}}
