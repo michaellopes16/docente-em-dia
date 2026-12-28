@@ -364,3 +364,11 @@ dialog.meet-feedback{width:min(390px,92vw);padding:32px 24px;border:0;border-rad
 #editor:has(#agSummary) #actions .btn{min-width:0;white-space:normal}
 @media print{.rad-report .section{break-after:avoid-page}.rad-report table:has(col:nth-child(5)){break-inside:avoid-page}body>.rad-report td{padding:3pt}}
 @media print{body>.rad-report table{margin:5pt 0}body>.rad-report td{padding:2.5pt}.rad-report .break{break-before:page}}
+.ag-week-preview{overflow:auto;max-height:330px;border:1px solid var(--line);border-radius:12px}
+.ag-week-preview table{min-width:680px;width:100%;table-layout:fixed;font-size:.84rem}
+.ag-week-preview td{white-space:pre-line;overflow-wrap:anywhere;text-align:center;border:1px solid var(--line);padding:8px 4px}
+.ag-week-preview .band td{background:#e8f2e9;color:#1a4838;font-weight:700}
+.ag-week-preview thead td{background:#204d3e;color:white;position:sticky;top:0}
+#schedulePreview{min-width:0}
+#editor:has(#agSummary) details .profile-fields{margin:10px 0}
+#dialog:has(#agSummary){width:min(960px,96vw);max-width:96vw}
