@@ -1,4 +1,4 @@
-import {teachingHours,reportModel,editable,printable} from './reports.js'
+import {scheduleBlock,teachingHours,reportModel,editable,printable} from './reports.js'
 import {replyPanel,meetingProgress,inviteSummary,meetingFields,bindMeeting,invite,meetActions,meetLink} from './meet.js'
 // Categorias da RAD do IFCE, anexos da Resolução 171/2024.
 const groups=[
@@ -190,6 +190,12 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
  function report(){
   const data=read(),year=focus.slice(0,4),second=focus.slice(5,7)>'06'
   const cfg={...data.reportConfig}
+  const profile=data.profile??{}
+  const fields={teacher:'name',institution:'institution',campus:'campus',department:'department',registration:'registration',email:'contactEmail',bond:'bond',regime:'regime'}
+  for(const [key,field] of Object.entries(fields)){
+   const current=profile[field]?.trim()
+   if(current)cfg[key]=current
+  }
   const credits={...cfg.credits}
   const autoCodes=['2.1','2.2','3.1']
   editor('PIT e RIT · semestre',
@@ -199,23 +205,40 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    input('Semestre','semester',cfg.semester||year+(second?'.2':'.1'),'text','required')+
    '<div class="ag-pair">'+select('Regime','regime',[['40','40 h'],['DE','40 h DE'],['20','20 h']],cfg.regime)+
    input('Semanas letivas','weeks',cfg.weeks||20,'number','min="1" max="53" required')+'</div>'+
-   '<details><summary>Identificação e observações (opcional)</summary>'+
+   '<details open><summary>Identificação do professor</summary><small>Dados de Meu perfil. Você pode revisar os campos antes de exportar. Para manter os dados atualizados, edite o perfil.</small><div class="profile-fields">'+
    input('Instituição','institution',cfg.institution??data.profile?.institution)+input('Nome','teacher',cfg.teacher??data.profile?.name)+
    input('Campus','campus',cfg.campus)+input('Curso ou departamento','department',cfg.department)+input('Matrícula SIAPE','registration',cfg.registration)+
    input('E-mail','email',cfg.email,'email')+'<label>Vínculo<select name="bond">'+options(['','Efetivo','Substituto','Temporário'].map(x=>[x,x||'Não informado']),cfg.bond)+'</select></label>'+
-   area('Observações e comprovantes','remarks',cfg.remarks)+'</details>'+
+   '</div>'+area('Observações e comprovantes','remarks',cfg.remarks)+'</details>'+
    '<label style="display:flex;gap:8px"><input type="checkbox" name="includeDetails" style="width:18px">Incluir descrições e referências da agenda</label>'+
    '<p class="muted">Planejamento, atendimento e reuniões são calculados pela carga semanal de aulas. Os horários agendados não são somados de novo.</p>'+
-   '<div id="agSummary"></div><p>O cálculo usa minutos da agenda. Confira pesos, limites e comprovantes na <a href="https://portal.ifce.edu.br/institucional/ensino/carga-horaria-docente/" target="_blank" rel="noopener">RAD do IFCE</a>. Salve para manter os ajustes ou imprima a versão atual.</p>',
+   '<section id="schedulePreview" aria-live="polite"></section><div id="agSummary"></div><p>O cálculo usa minutos da agenda. Confira pesos, limites e comprovantes na <a href="https://portal.ifce.edu.br/institucional/ensino/carga-horaria-docente/" target="_blank" rel="noopener">RAD do IFCE</a>. Salve para manter os ajustes ou imprima a versão atual.</p>',
    v=>{if(!refresh())return false;data.reportConfig={...v,credits};return true},null,button('Word (.docx)','agWord')+button('Imprimir / PDF','agPrint'))
   const form=document.querySelector('#editor'),summary=form.querySelector('#agSummary')
   const values=()=>Object.fromEntries(new FormData(form))
+  const toEntries=(events,v)=>events.map(x=>{
+   const course=x.lesson?subject(x.subject):null
+   const label=x.lesson?[course?.name,course?.group].filter(Boolean).join(' · ')||x.title:x.title
+   const slot=x.lesson?label:labels[code(x)]?.split(' · ').at(-1)||caption(x)
+   return {key:code(x),date:x.date,start:x.start,end:x.end,
+    slot:x.lesson||!label||slot===label?slot:slot+' · '+label,
+    detail:label+(v.includeDetails&&x.evidence?' · '+x.evidence:'')}
+  })
+  const preview=form.querySelector('#schedulePreview')
   function refresh(){
+   preview.replaceChildren()
    const v=values(),rit=v.doc==='RIT'
    if(!v.from||!v.to||v.from>v.to||!(+v.weeks>0)){
     summary.textContent='Confira as datas e as semanas letivas.';return false
    }
    const events=all().filter(x=>x.date>=v.from&&x.date<=v.to&&(rit?x.status==='done':x.status!=='cancel'))
+   const entries=toEntries(events,v)
+   const noTime=entries.filter(x=>!x.start||!x.end)
+   const pending=rit?all().filter(x=>x.date>=v.from&&x.date<=v.to&&!['done','cancel'].includes(x.status)).length:0
+   preview.innerHTML='<h3>Quadro semanal da agenda</h3><p>'+ (entries.length-noTime.length)+' registro(s) com horário no '+v.doc+'.'+
+    (pending?' '+pending+' não concluído(s) fora do RIT.':'')+'</p>'+
+    (noTime.length?'<details><summary>Sem horário definido ('+noTime.length+')</summary><ul>'+noTime.map(x=>'<li>'+esc(short(x.date)+' · '+x.slot)+'</li>').join('')+'</ul></details>':'')+
+    (entries.length>noTime.length?'<div class="ag-week-preview" tabindex="0" aria-label="Horários do semestre">'+printable([scheduleBlock(entries,rit)])+'</div>':'<p>Confira as datas do semestre e os horários registrados na agenda.</p>')
    const grouped=new Map()
    for(const x of events){
     const k=code(x)
@@ -275,11 +298,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    if(!events)return
    const v=values()
    const loads=new Map([...summary.querySelectorAll('[data-credit]')].map(el=>[el.dataset.credit.split('|').at(-1),Number(el.value||el.placeholder)]))
-   const entries=events.map(x=>{
-    const label=x.lesson?(caption(x)||'Aula'):x.title
-    return {key:code(x),date:x.date,start:x.start,end:x.end,slot:x.lesson?label:groups[group(x)-1][0],
-     detail:label+(v.includeDetails&&x.evidence?' · '+x.evidence:'')}
-   })
+   const entries=toEntries(events,v)
    const blocks=reportModel(v,entries,groups,loads)
    if(action==='agWord'){
     const link=document.createElement('a')
