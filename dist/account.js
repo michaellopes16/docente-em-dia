@@ -1,3 +1,4 @@
+import {professionalFields} from './profile.js'
 const endpoint='/.netlify/functions/account'
 export function createAccount({load,read,render,notify,esc}) {
   const enabled=!document.querySelector('meta[name=docente-validation]')&&!location.hostname.endsWith('.chatgpt.site')
@@ -19,7 +20,7 @@ export function createAccount({load,read,render,notify,esc}) {
     if(!response.ok)throw Object.assign(new Error(result.error||'Serviço indisponível. Tente novamente.'),{status:response.status})
     return result
   }
-  async function refresh(){
+  async function refresh(initialProfile){
     const account=await api()
     user=account.user
     access=account.access??null
@@ -30,8 +31,9 @@ export function createAccount({load,read,render,notify,esc}) {
     status=user?'ready':'signedOut'
     if(resetToken)status='signedOut'
     if(user)load(account.data)
+    if(user&&initialProfile)read().profile={...initialProfile,...read().profile}
     render()
-    if(user&&access?.active&&!account.data)save()
+    if(user&&access?.active&&(!account.data||initialProfile))await save()
   }
   function save(){
     if(!enabled||!user||conflict||!access?.active)return false
@@ -78,7 +80,9 @@ export function createAccount({load,read,render,notify,esc}) {
       (register||reset?passwordField('confirmPassword','Confirmação da senha','new-password'):'')+
       (register?
         '<label>Código de acesso (opcional)<input name="code" maxlength="48" autocomplete="off"></label>'+
-        '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>':'')+
+        '<small>Se deixar o código em branco, seu teste grátis de 30 dias começa ao criar a conta.</small>'+
+        '<details><summary>Dados profissionais (opcional)</summary><small>Preencha uma vez para gerar o PIT e o RIT. Você também pode completar depois em Meu perfil.</small>'+
+        professionalFields({},(label,key,value,type,attrs)=>'<label>'+label+'<input name="'+key+'" '+attrs+'></label>',true)+'</details>':'')+
       '<button class="btn primary" type="submit">'+(reset?'Salvar nova senha':recover?'Enviar link':register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':recover||reset?'Voltar para entrar':'Criar uma conta')+'</button>'+
       (!recover&&!reset?'<button class="account-text-action" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
@@ -136,8 +140,13 @@ export function createAccount({load,read,render,notify,esc}) {
           notify('Senha atualizada. Entre com a nova senha.')
           return
         }
+        const initialProfile=register?{contactEmail:credentials.email.trim()}:undefined
+        if(register)for(const key of ['name','institution','campus','department','registration','bond','regime']){
+          initialProfile[key]=(credentials[key]||'').trim()
+          delete credentials[key]
+        }
         await api('POST',register?'register':'login',credentials)
-        await refresh()
+        await refresh(initialProfile)
       } catch(error){
         message.textContent=''
         if(recover&&error.status===503){
