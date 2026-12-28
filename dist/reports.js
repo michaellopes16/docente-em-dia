@@ -9,11 +9,31 @@ const decimal=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFracti
 const br=d=>d.split('-').reverse().join('/')
 const unique=items=>[...new Set(items.filter(Boolean))].join('; ')
 const escape=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const row=(cells,type='normal')=>({cells,type})
+export function scheduleBlock(entries,rit){
+ const days=['Segunda','Terça','Quarta','Quinta','Sexta']
+ const slots=new Map()
+ for(const x of entries){
+  if(!x.start||!x.end)continue
+  const d=(new Date(x.date+'T12:00Z').getUTCDay()+6)%7
+  if(!slots.has(x.start+'–'+x.end))slots.set(x.start+'–'+x.end,Array.from({length:7},()=>new Set()))
+  slots.get(x.start+'–'+x.end)[d].add(x.slot)
+ }
+ if(rit||[...slots.values()].some(a=>a[5].size||a[6].size))days.push('Sábado')
+ if([...slots.values()].some(a=>a[6].size))days.push('Domingo')
+ const schedule=[row(['Horário',...days],'head')]
+ for(const [label,start,end] of [['MANHÃ','00','12'],['TARDE','12','18'],['NOITE','18','24']]){
+  const times=[...slots.keys()].sort().filter(t=>t>=start&&t<end)
+  schedule.push(row([label],'band'))
+  for(const time of times)schedule.push(row([time,...slots.get(time).slice(0,days.length).map(s=>[...s].join('\n'))]))
+  if(!times.length)schedule.push(row(['—',...days.map(()=>'')]))
+ }
+ return {widths:[16,...days.map(()=>84/days.length)],rows:schedule,header:true}
+}
 export function reportModel(v,entries,groups,loads){
  const rit=v.doc==='RIT',blocks=[]
  const line=(text,type='text')=>blocks.push({text,type})
  const grid=(widths,rows,header=false)=>blocks.push({widths,rows,header})
- const row=(cells,type='normal')=>({cells,type})
  const title=(rit?'Relatório':'Plano')+' Individual de Trabalho ('+v.doc+')'
  line(v.institution||'Instituição de ensino','institution')
  line(title.toUpperCase(),'title')
@@ -59,24 +79,9 @@ export function reportModel(v,entries,groups,loads){
  line('Carga horária em horas semanais, considerando '+v.weeks+' semanas e os ajustes do docente.'+(missing?' Registros sem horário: '+missing+'.':'')+(total>(v.regime==='20'?2000:4000)?' Atenção: a soma supera o regime informado.':''),'note')
  line('QUADRO SEMANAL · '+v.semester,rit?'break':'section')
  line('Distribuição por turno dos horários '+(rit?'realizados':'previstos')+' no período. Cada intervalo aparece uma vez.','note')
- const days=['Segunda','Terça','Quarta','Quinta','Sexta']
- const slots=new Map()
- for(const x of entries){
-  if(!x.start||!x.end)continue
-  const d=(new Date(x.date+'T12:00Z').getUTCDay()+6)%7
-  if(!slots.has(x.start+'–'+x.end))slots.set(x.start+'–'+x.end,Array.from({length:7},()=>new Set()))
-  slots.get(x.start+'–'+x.end)[d].add(x.slot)
- }
- if(rit||[...slots.values()].some(a=>a[5].size||a[6].size))days.push('Sábado')
- if([...slots.values()].some(a=>a[6].size))days.push('Domingo')
- const schedule=[row(['Horário',...days],'head')]
- for(const [label,start,end] of [['MANHÃ','00','12'],['TARDE','12','18'],['NOITE','18','24']]){
-  const times=[...slots.keys()].sort().filter(t=>t>=start&&t<end)
-  schedule.push(row([label],'band'))
-  for(const time of times)schedule.push(row([time,...slots.get(time).slice(0,days.length).map(s=>[...s].join('\n'))]))
-  if(!times.length)schedule.push(row(['—',...days.map(()=>'')]))
- }
- grid([16,...days.map(()=>84/days.length)],schedule,true)
+ blocks.push(scheduleBlock(entries,rit))
+ const unscheduled=entries.filter(x=>!x.start||!x.end)
+ if(unscheduled.length)line('Sem horário definido: '+unique(unscheduled.map(x=>br(x.date)+' · '+x.slot)),'note')
  line('OBSERVAÇÕES E COMPROVANTES','section')
  line(v.remarks||'__________________________________________________________________')
  line('Confira a carga horária e reúna os comprovantes aplicáveis antes de registrar o documento no SEI.','note')
