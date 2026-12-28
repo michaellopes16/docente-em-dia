@@ -23,8 +23,8 @@ const hours=m=>Math.floor(m/60)+'h'+(m%60?String(m%60).padStart(2,'0'):'')
 const duration=x=>x.start&&x.end?mins(x.end)-mins(x.start):0
 const monday=(date,shift)=>shift(date,-((new Date(date+'T12:00Z').getUTCDay()+6)%7))
 export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,select,options,editor,render,subject,id,dropItem,heading,boards,editLesson}){
- let focus,mode,kind
- function reset(){focus=today();mode=matchMedia('(max-width:700px)').matches?'day':'week';kind=''}
+ let focus,mode,kind,draft
+ function reset(){draft=null;focus=today();mode=matchMedia('(max-width:700px)').matches?'day':'week';kind=''}
  reset()
  const all=()=>[...read().lessons.map(x=>({...x,lesson:true})),...(read().workEvents??[]).map(x=>({...x,lesson:false}))].sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')))
  const code=x=>x.rad||(x.lesson?'1':'12.1')
@@ -189,33 +189,33 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
  }
  function report(){
   const data=read(),year=focus.slice(0,4),second=focus.slice(5,7)>'06'
-  const cfg={...data.reportConfig}
+  const cfg=draft??data.reportConfig??{}
+  draft=null
   const profile=data.profile??{}
-  const fields={teacher:'name',institution:'institution',campus:'campus',department:'department',registration:'registration',email:'contactEmail',bond:'bond',regime:'regime'}
-  for(const [key,field] of Object.entries(fields)){
-   const current=profile[field]?.trim()
-   if(current)cfg[key]=current
-  }
+  const identity={teacher:profile.name||'',institution:profile.institution||'',campus:profile.campus||'',department:profile.department||'',registration:profile.registration||'',email:profile.contactEmail||'',bond:profile.bond||'',regime:profile.regime||'40'}
+  const info=[identity.teacher,identity.institution,identity.campus,identity.department,profile.regime?(profile.regime==='DE'?'40 h DE':profile.regime+' h'):'40 h sugeridas'].filter(Boolean)
   const credits={...cfg.credits}
   const autoCodes=['2.1','2.2','3.1']
   editor('PIT e RIT · semestre',
    select('Documento','doc',[['PIT','PIT · plano de trabalho'],['RIT','RIT · relatório de trabalho']],cfg.doc)+
    '<div class="ag-pair">'+input('De','from',cfg.from||year+(second?'-07-01':'-01-01'),'date','required')+
    input('Até','to',cfg.to||year+(second?'-12-31':'-06-30'),'date','required')+'</div>'+
-   input('Semestre','semester',cfg.semester||year+(second?'.2':'.1'),'text','required')+
-   '<div class="ag-pair">'+select('Regime','regime',[['40','40 h'],['DE','40 h DE'],['20','20 h']],cfg.regime)+
+   '<div class="ag-pair">'+input('Semestre','semester',cfg.semester||year+(second?'.2':'.1'),'text','required')+
    input('Semanas letivas','weeks',cfg.weeks||20,'number','min="1" max="53" required')+'</div>'+
-   '<details open><summary>Identificação do professor</summary><small>Dados de Meu perfil. Você pode revisar os campos antes de exportar. Para manter os dados atualizados, edite o perfil.</small><div class="profile-fields">'+
-   input('Instituição','institution',cfg.institution??data.profile?.institution)+input('Nome','teacher',cfg.teacher??data.profile?.name)+
-   input('Campus','campus',cfg.campus)+input('Curso ou departamento','department',cfg.department)+input('Matrícula SIAPE','registration',cfg.registration)+
-   input('E-mail','email',cfg.email,'email')+'<label>Vínculo<select name="bond">'+options(['','Efetivo','Substituto','Temporário'].map(x=>[x,x||'Não informado']),cfg.bond)+'</select></label>'+
-   '</div>'+area('Observações e comprovantes','remarks',cfg.remarks)+'</details>'+
-   '<label style="display:flex;gap:8px"><input type="checkbox" name="includeDetails" style="width:18px">Incluir descrições e referências da agenda</label>'+
+   '<section style="background:#eff6ef;padding:12px;border-radius:12px;overflow-wrap:anywhere"><strong>Meu perfil</strong><p>'+esc(info.join(' · '))+'</p>'+
+   '<button type="button" class="btn" id="editReportProfile">'+(profile.name&&profile.institution&&profile.campus&&profile.department?'Editar':'Completar')+' perfil</button></section>'+
+   '<details><summary>Observações e comprovantes</summary>'+area('Observações','remarks',cfg.remarks)+
+   '<label style="display:flex;gap:8px"><input type="checkbox" name="includeDetails" '+(cfg.includeDetails?'checked':'')+' style="width:18px">Incluir descrições e referências da agenda</label></details>'+
    '<p class="muted">Planejamento, atendimento e reuniões são calculados pela carga semanal de aulas. Os horários agendados não são somados de novo.</p>'+
    '<section id="schedulePreview" aria-live="polite"></section><div id="agSummary"></div><p>O cálculo usa minutos da agenda. Confira pesos, limites e comprovantes na <a href="https://portal.ifce.edu.br/institucional/ensino/carga-horaria-docente/" target="_blank" rel="noopener">RAD do IFCE</a>. Salve para manter os ajustes ou imprima a versão atual.</p>',
    v=>{if(!refresh())return false;data.reportConfig={...v,credits};return true},null,button('Word (.docx)','agWord')+button('Imprimir / PDF','agPrint'))
   const form=document.querySelector('#editor'),summary=form.querySelector('#agSummary')
-  const values=()=>Object.fromEntries(new FormData(form))
+  const values=()=>({...Object.fromEntries(new FormData(form)),...identity})
+  form.querySelector('#editReportProfile').onclick=()=>{
+   draft={...Object.fromEntries(new FormData(form)),credits}
+   document.querySelector('#dialog').close()
+   location.hash='perfil'
+  }
   const toEntries=(events,v)=>events.map(x=>{
    const course=x.lesson?subject(x.subject):null
    const label=x.lesson?[course?.name,course?.group].filter(Boolean).join(' · ')||x.title:x.title
@@ -325,7 +325,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   if(el.name==='agDate'&&el.value){focus=el.value;render()}
   if(el.id==='agKind'){kind=el.value;render()}
  }
- return {page,reset,change,lessonFields,valid,board:()=>{mode='boards'},actions:{
+ return {page,reset,hasDraft:()=>!!draft,discardDraft:()=>{draft=null},change,lessonFields,valid,board:()=>{mode='boards'},actions:{
   agMode:show,agToday:()=>{focus=today();render()},agNext:()=>step(1),agPrev:()=>step(-1),
   agDay:d=>{focus=d;show('day')},agLesson:()=>{kind='';editLesson('','',focus)},
   scheduleMeeting:source=>work('',source),agNew:()=>work(''),workEvent:key=>work(key),agReport:report
