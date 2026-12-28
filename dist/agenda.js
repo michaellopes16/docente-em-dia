@@ -1,3 +1,4 @@
+import {teachingHours,reportModel,editable,printable} from './reports.js'
 import {replyPanel,meetingProgress,inviteSummary,meetingFields,bindMeeting,invite,meetActions,meetLink} from './meet.js'
 // Categorias da RAD do IFCE, anexos da Resolução 171/2024.
 const groups=[
@@ -190,6 +191,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   const data=read(),year=focus.slice(0,4),second=focus.slice(5,7)>'06'
   const cfg={...data.reportConfig}
   const credits={...cfg.credits}
+  const autoCodes=['2.1','2.2','3.1']
   editor('PIT e RIT · semestre',
    select('Documento','doc',[['PIT','PIT · plano de trabalho'],['RIT','RIT · relatório de trabalho']],cfg.doc)+
    '<div class="ag-pair">'+input('De','from',cfg.from||year+(second?'-07-01':'-01-01'),'date','required')+
@@ -197,9 +199,15 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    input('Semestre','semester',cfg.semester||year+(second?'.2':'.1'),'text','required')+
    '<div class="ag-pair">'+select('Regime','regime',[['40','40 h'],['DE','40 h DE'],['20','20 h']],cfg.regime)+
    input('Semanas letivas','weeks',cfg.weeks||20,'number','min="1" max="53" required')+'</div>'+
-   input('Campus / setor','campus',cfg.campus)+input('Matrícula','registration',cfg.registration)+
+   '<details><summary>Identificação e observações (opcional)</summary>'+
+   input('Instituição','institution',cfg.institution??data.profile?.institution)+input('Nome','teacher',cfg.teacher??data.profile?.name)+
+   input('Campus','campus',cfg.campus)+input('Curso ou departamento','department',cfg.department)+input('Matrícula SIAPE','registration',cfg.registration)+
+   input('E-mail','email',cfg.email,'email')+'<label>Vínculo<select name="bond">'+options(['','Efetivo','Substituto','Temporário'].map(x=>[x,x||'Não informado']),cfg.bond)+'</select></label>'+
+   area('Observações e comprovantes','remarks',cfg.remarks)+'</details>'+
+   '<label style="display:flex;gap:8px"><input type="checkbox" name="includeDetails" style="width:18px">Incluir descrições e referências da agenda</label>'+
+   '<p class="muted">Planejamento, atendimento e reuniões são calculados pela carga semanal de aulas. Os horários agendados não são somados de novo.</p>'+
    '<div id="agSummary"></div><p>O cálculo usa minutos da agenda. Confira pesos, limites e comprovantes na <a href="https://portal.ifce.edu.br/institucional/ensino/carga-horaria-docente/" target="_blank" rel="noopener">RAD do IFCE</a>. Salve para manter os ajustes ou imprima a versão atual.</p>',
-   v=>{if(!refresh())return false;data.reportConfig={...v,credits};return true},null,button('Imprimir / PDF','agPrint'))
+   v=>{if(!refresh())return false;data.reportConfig={...v,credits};return true},null,button('Word (.docx)','agWord')+button('Imprimir / PDF','agPrint'))
   const form=document.querySelector('#editor'),summary=form.querySelector('#agSummary')
   const values=()=>Object.fromEntries(new FormData(form))
   function refresh(){
@@ -214,6 +222,8 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     if(!grouped.has(k))grouped.set(k,[])
     grouped.get(k).push(x)
    }
+   for(const k of autoCodes)if(!grouped.has(k))grouped.set(k,[])
+   if(![...grouped.keys()].some(k=>k==='1'||k.startsWith('1.')))grouped.set('1',[])
    const missing=events.filter(x=>!duration(x)).length
    const total=events.reduce((n,x)=>n+duration(x),0)
    const weekly=m=>(m/60/v.weeks).toFixed(2)
@@ -222,38 +232,66 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    const rows=[...grouped.keys()].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true})).map(k=>{
     const xs=grouped.get(k),minutes=xs.reduce((n,x)=>n+duration(x),0)
     const ref=key+'|'+k,title=(k==='1'?'Aulas · modalidade pendente':(k==='12.1'?'':k+' ')+labels[k])
-    const value=credits[ref]??(k==='3.1'?'2':'')
-    return '<tr><td>'+esc(title)+'</td><td>'+hours(minutes)+'</td><td><input type="number" step="0.01" min="0" max="40" aria-label="Horas semanais de '+esc(title)+'" data-credit="'+esc(ref)+'" value="'+esc(value)+'" placeholder="'+weekly(minutes)+'"></td></tr>'
+    const value=credits[ref]??''
+    return '<tr><td>'+esc(title)+(autoCodes.includes(k)?'<small class="auto-tag"></small>':'')+'</td><td>'+hours(minutes)+'</td><td><input type="number" step="0.01" min="0" max="40" aria-label="Horas semanais de '+esc(title)+'" data-credit="'+esc(ref)+'" value="'+esc(value)+'" placeholder="'+weekly(minutes)+'"></td></tr>'
    }).join('')
-   summary.innerHTML='<h3>'+v.doc+' · '+events.length+' registro(s) · '+hours(total)+'</h3><p>'+(rit?'Somente aulas ministradas e atividades realizadas.':'Agenda atual, incluindo atividades realizadas e excluindo cancelamentos.')+' '+missing+' sem horário. Horas semanais estimadas pela média. Ajuste conforme a RAD. Apoio ao ensino usa 2 h quando registrado.</p><table><thead><tr><th>Atividade</th><th>Total</th><th>h/sem.</th></tr></thead><tbody>'+rows+'</tbody></table><strong id="agSum"></strong>'
+   summary.innerHTML='<h3>'+v.doc+' · '+events.length+' registro(s) · '+hours(total)+'</h3><p>'+(rit?'Somente aulas ministradas e atividades realizadas.':'Agenda atual, incluindo atividades realizadas e excluindo cancelamentos.')+' '+missing+' sem horário. Horas semanais estimadas pela média. Ajuste conforme a RAD. Confira os créditos de aula no campo h/sem. Deixe em branco para usar o cálculo automático.</p><p id="autoNote"></p><table><thead><tr><th>Atividade</th><th>Agenda</th><th>h/sem.</th></tr></thead><tbody>'+rows+'</tbody></table><strong id="agSum"></strong>'
+   summary.insertAdjacentHTML('beforeend','<button class="btn" id="restoreLoad" type="button">Restaurar planejamento, atendimento e reuniões</button>')
    function update(){
+    const fields=[...summary.querySelectorAll('[data-credit]')]
+    const codeOf=el=>el.dataset.credit.split('|').at(-1)
+    const base=fields.filter(el=>/^1(\.|$)/.test(codeOf(el))).reduce((n,el)=>n+Math.round(100*Number(el.value||el.placeholder)),0)/100
+    const auto=teachingHours(v.regime,base)
+    summary.querySelector('#autoNote').textContent='Base de aulas: '+base.toLocaleString('pt-BR')+' h/sem. '+(base>20?'Acima de 20 h. Cálculo auxiliar limitado a 20 h. ':'')+
+     (v.regime==='20'?'Atendimento: 20% sem a fração, até 2 h, conforme o exemplo do anexo II. Planejamento: 80%, até 4 h.':'Atendimento: 20% arredondados para cima, até 4 h. Planejamento: saldo após atendimento, até 14 h.')+' Reuniões pedagógicas: 2 h.'
+    for(const el of fields){
+     const k=codeOf(el)
+     if(!autoCodes.includes(k))continue
+     el.placeholder=auto[k].toFixed(2)
+     el.closest('tr').querySelector('.auto-tag').textContent=el.value===''?'Automático':'Ajuste manual'
+    }
     sum=0
     for(const el of summary.querySelectorAll('[data-credit]')){
      if(el.value!=='')credits[el.dataset.credit]=el.value
-     else if(el.dataset.credit.endsWith('|3.1'))credits[el.dataset.credit]=''
      else delete credits[el.dataset.credit]
      sum+=Number(el.value||el.placeholder)
     }
     summary.querySelector('#agSum').textContent=sum.toFixed(2)+' h/semana'+(sum>(v.regime==='20'?20:40)?' · Acima do regime':'')
+   }
+   summary.querySelector('#restoreLoad').onclick=()=>{
+    for(const el of summary.querySelectorAll('[data-credit]'))if(autoCodes.includes(el.dataset.credit.split('|').at(-1)))el.value=''
+    update()
    }
    summary.oninput=update;update()
    return events
   }
   for(const el of form.querySelectorAll('select,[name=from],[name=to],[name=weeks]'))el.onchange=refresh
   refresh()
-  form.querySelector('[data-action=agPrint]').onclick=e=>{
+  for(const action of ['agPrint','agWord'])form.querySelector('[data-action='+action+']').onclick=e=>{
    e.stopPropagation()
+   if(!form.checkValidity())form.querySelector('details').open=true
    if(!form.reportValidity())return
    const events=refresh()
    if(!events)return
-   const v=values(),paper=document.createElement('section')
-   paper.className='ag-paper'
-   const date=d=>d.split('-').reverse().join('/')
-   paper.innerHTML='<h1>'+v.doc+' · '+(v.doc==='PIT'?'Plano':'Relatório')+' Individual de Trabalho</h1><p>'+[data.profile?.name||data.profile?.fullName||'Docente',v.registration,data.profile?.institution,v.campus,v.semester,v.regime==='DE'?'40 h DE':v.regime+' h'].filter(Boolean).map(esc).join(' · ')+'</p><p>'+date(v.from)+' a '+date(v.to)+' · '+v.weeks+' semanas letivas · Minuta para conferência</p>'
-   const copy=summary.cloneNode(true)
-   copy.querySelectorAll('input').forEach(el=>el.replaceWith(el.value||el.placeholder))
-   paper.append(copy)
-   paper.insertAdjacentHTML('beforeend','<h2>Registros da agenda</h2>'+events.map(x=>'<p>'+date(x.date)+' · '+esc(x.start?x.start+'–'+x.end:'Sem horário')+' · '+esc(caption(x))+' · '+esc(x.title)+' · '+esc(labels[code(x)]||'Aula')+' '+esc(x.evidence)+'</p>').join('')+'<p>Conferir limites e anexar comprovantes conforme a RAD.</p>')
+   const v=values()
+   const loads=new Map([...summary.querySelectorAll('[data-credit]')].map(el=>[el.dataset.credit.split('|').at(-1),Number(el.value||el.placeholder)]))
+   const entries=events.map(x=>{
+    const label=x.lesson?(caption(x)||'Aula'):x.title
+    return {key:code(x),date:x.date,start:x.start,end:x.end,slot:x.lesson?label:groups[group(x)-1][0],
+     detail:label+(v.includeDetails&&x.evidence?' · '+x.evidence:'')}
+   })
+   const blocks=reportModel(v,entries,groups,loads)
+   if(action==='agWord'){
+    const link=document.createElement('a')
+    link.download=v.doc+'-'+v.semester.replace(/[^0-9a-z.-]/gi,'-')+'.docx'
+    link.href=URL.createObjectURL(editable(blocks))
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    return
+   }
+   const paper=document.createElement('section')
+   paper.className='ag-paper rad-report'
+   paper.innerHTML=printable(blocks)
    document.querySelector('.ag-paper')?.remove()
    document.body.append(paper)
    const cleanup=()=>paper.remove()
