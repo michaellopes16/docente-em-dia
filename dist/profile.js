@@ -29,11 +29,15 @@ async function readProfileImage(file,transparent){
 export function profilePage({profile,heading,input,esc}){
   const fields=[
     ['Nome de exibição','name',100],['Instituição de ensino','institution',140],['Campus ou unidade','campus',100],
-    ['Área de atuação','area',100],['E-mail profissional','contactEmail',254]
+    ['Curso ou departamento','department',140],['Matrícula SIAPE','registration',32],['Área de atuação','area',100],['E-mail profissional','contactEmail',254]
   ]
-  return heading('Conta','Meu perfil','Personalize as informações que aparecem no seu painel.')+
+  const selector=(title,key,choices)=>'<label>'+title+'<select name="'+key+'"><option value="">Não informado</option>'+
+    choices.map(([k,label])=>'<option value="'+k+'" '+(profile[key]===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+  return heading('Conta','Meu perfil','Os dados profissionais também preenchem o PIT e o RIT automaticamente.')+
     '<form id="profileForm" class="panel access-panel"><div class="profile-fields">'+
     fields.map(([label,key,max])=>input(label,key,profile[key],key==='contactEmail'?'email':'text','maxlength="'+max+'"')).join('')+
+    selector('Vínculo','bond',['Efetivo','Substituto','Temporário'].map(x=>[x,x]))+
+    selector('Regime de trabalho','regime',[['20','20 h'],['40','40 h'],['DE','40 h com dedicação exclusiva']])+
     '</div><div class="profile-fields">'+
     [['photo','Foto do professor','PNG, JPG ou WebP.','image/png,image/jpeg,image/webp'],['logo','Logo da instituição',
       'Prefira SVG ou PNG com fundo transparente.','image/png,image/svg+xml']].map(([key,label,hint,types])=>
