@@ -486,7 +486,8 @@ function render() {
       return false
     }
     if(data===workspace&&route()==='perfil'){
-      render()
+      if(calendar.hasDraft())location.hash='agenda'
+      else render()
       notify('Perfil salvo.')
     }
     return true
@@ -748,6 +749,14 @@ const agenda=()=>calendar.page()
 const account=createAccount({
   load:value=>{
     data=value??{subjects:[],lessons:[],advising:[],projects:[],sheets:{}}
+    if(data.reportConfig){
+      const old=data.reportConfig
+      data.profile??={}
+      for(const [key,field] of Object.entries({teacher:'name',institution:'institution',campus:'campus',department:'department',registration:'registration',email:'contactEmail',bond:'bond',regime:'regime'})){
+        if(!data.profile[field]&&old[key])data.profile[field]=old[key]
+        delete old[key]
+      }
+    }
     calendar.reset();selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
   },
   read:()=>data, render, notify, esc
@@ -807,7 +816,10 @@ document.addEventListener('drop',e=>{const row=e.target.closest('[data-lesson]')
 document.addEventListener('dragend',()=>{dragged='';document.querySelectorAll('.over').forEach(node=>node.classList.remove('over'))})
 document.addEventListener('input',e=>{if(route()==='provas')examsFeature.update(e.target)})
 for(const type of ['dragstart','dragover','drop','dragend'])document.addEventListener(type,e=>{if(route()==='provas')examsFeature.dragEvent(e,render)})
-window.addEventListener('hashchange',()=>{examsFeature.stopCamera();render()})
+window.addEventListener('hashchange',()=>{examsFeature.stopCamera();render()
+  if(calendar.hasDraft()&&route()==='agenda')calendar.actions.agReport()
+  else if(route()!=='perfil')calendar.discardDraft()
+})
 render()
 account.start()
 const mobileMenu=$('#mobileMenu')
