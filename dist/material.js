@@ -1,7 +1,11 @@
 import {generate} from './ai.js'
 import {editable,printable} from './reports.js'
+// Desative o estúdio sem alterar as aulas ou o gerador tradicional.
+const studioBeta=true
+if(studioBeta)import('./studio.js').catch(()=>console.warn('Estúdio indisponível'))
 export function materialPanel(a,esc){
  return '<details class="material"><summary>✦ Material didático com IA</summary>'+
+ (studioBeta?'<studio-beta></studio-beta>':'')+
  '<p>Crie ou adapte um texto. Confira o resultado antes de usar. Salve a aula para guardar a versão editada.</p>'+
  '<div class="ag-pair"><label>Formato<select data-format><option>Apostila</option><option>Slides</option></select></label>'+
  '<label>Público<select data-level><option>Ensino médio</option><option>Ensino técnico</option><option>Ensino superior</option><option>Linguagem simples</option></select></label></div>'+
