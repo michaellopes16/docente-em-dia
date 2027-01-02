@@ -355,7 +355,7 @@ function notes() {
     '<div class="tools grade-tools">'+button(minimum?'Mínimo para aprovação · '+minimum:'Definir nível de ensino','editSubject','',sheetSubject)+
     '<span class="muted">'+esc(summary)+'</span></div>'+
     (current&&!activities.length?'<p>Adicione uma atividade para lançar as notas desta unidade.</p>':'')+
-    teamTools(sheet)+'<div class="grades-scroll"><table><thead><tr><th>Estudante</th>'+(sheet.teams?.length?'<th>Projeto / equipe</th>':'')+activityColumns+
+    teamTools(sheet)+'<div class="grades-scroll" tabindex="0" role="region" aria-label="Planilha de notas"><table><thead><tr><th>Estudante</th>'+(sheet.teams?.length?'<th>Projeto / equipe</th>':'')+activityColumns+
     periods.map(p=>'<th>'+button(esc(p.title),'editPeriod','',p.id)+'</th>').join('')+
     '<th>Média das unidades</th><th>Nota final</th><th>Ações</th></tr></thead><tbody>'+
     orderedStudents(sheet).map(student=>studentRow(sheet,student,activities)).join('')+'</tbody></table></div>'+
