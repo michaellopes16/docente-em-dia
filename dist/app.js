@@ -328,6 +328,32 @@ function studentRow(sheet,student,activities){
     '<td>'+button('Editar','editStudent','',student.id)+'</td></tr>'
 }
 
+let gradeEdit=0,gradeStatus=''
+async function saveGrades(){
+  const token=++gradeEdit
+  function report(message){
+    if(token!==gradeEdit)return
+    gradeStatus=message
+    if($('#gradeStatus'))$('#gradeStatus').textContent=message
+  }
+  report('Salvando…')
+  try{if(await save()){report('Alterações salvas');return}}catch{}
+  report('Não sincronizado. Exporte o CSV antes de sair.')
+}
+function filterStudents(){
+  const box=$('#studentFilter')
+  if(!box)return
+  const normalize=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()
+  const query=normalize(box.value)
+  const rows=document.querySelectorAll('.grades-scroll tbody tr')
+  let count=0
+  for(const row of rows){
+    row.hidden=!normalize(row.cells[0].textContent).includes(query)
+    if(!row.hidden)count++
+  }
+  $('#gradeCount').textContent=count+' de '+rows.length
+  $('.grades-scroll').scrollTop=0
+}
 function notes() {
   sheetSubject=subject(sheetSubject)?.id ?? data.subjects[0]?.id ?? ''
   if(!sheetSubject)return heading('Avaliação','Notas e atividades','Cadastre uma disciplina para começar.')
@@ -355,7 +381,7 @@ function notes() {
     '<div class="tools grade-tools">'+button(minimum?'Mínimo para aprovação · '+minimum:'Definir nível de ensino','editSubject','',sheetSubject)+
     '<span class="muted">'+esc(summary)+'</span></div>'+
     (current&&!activities.length?'<p>Adicione uma atividade para lançar as notas desta unidade.</p>':'')+
-    teamTools(sheet)+'<div class="grades-scroll" tabindex="0" role="region" aria-label="Planilha de notas"><table><thead><tr><th>Estudante</th>'+(sheet.teams?.length?'<th>Projeto / equipe</th>':'')+activityColumns+
+    teamTools(sheet)+'<div class="grade-find"><input type="search" id="studentFilter" aria-label="Buscar estudante" placeholder="Buscar estudante"><span id="gradeCount" role="status">'+sheet.students.length+' de '+sheet.students.length+'</span><strong role="status" id="gradeStatus">'+gradeStatus+'</strong></div><div class="grades-scroll" tabindex="0" role="region" aria-label="Planilha de notas"><table><thead><tr><th>Estudante</th>'+(sheet.teams?.length?'<th>Projeto / equipe</th>':'')+activityColumns+
     periods.map(p=>'<th>'+button(esc(p.title),'editPeriod','',p.id)+'</th>').join('')+
     '<th>Média das unidades</th><th>Nota final</th><th>Ações</th></tr></thead><tbody>'+
     orderedStudents(sheet).map(student=>studentRow(sheet,student,activities)).join('')+'</tbody></table></div>'+
@@ -757,7 +783,7 @@ const account=createAccount({
         delete old[key]
       }
     }
-    calendar.reset();selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
+    gradeEdit++;gradeStatus='';calendar.reset();selectedSubjects.clear();statusFilter='';sheetSubject='';activePeriod='';examsFeature.reset();adminState=null;adminMessage='';issuedCode=''
   },
   read:()=>data, render, notify, esc
 })
@@ -785,7 +811,10 @@ document.addEventListener('change',e=>{
     const s=getSheet(),scroll=$('.grades-scroll').scrollLeft
     if(target.dataset.member)s.students.find(x=>x.id===target.dataset.member).teamId=target.value
     else s.groupTeams=target.checked
-    save();render()
+    const top=$('.grades-scroll').scrollTop,query=$('#studentFilter').value
+    saveGrades();render()
+    $('#studentFilter').value=query;filterStudents()
+    $('.grades-scroll').scrollTop=top
     $('.grades-scroll').scrollLeft=scroll
     if(target.id)$('#groupTeams').focus()
     else Array.from(document.querySelectorAll('[data-member]')).find(el=>el.dataset.member===target.dataset.member)?.focus({preventScroll:true})
@@ -801,8 +830,17 @@ document.addEventListener('change',e=>{
       actions.previousElementSibling.remove()
     }
     actions.insertAdjacentHTML('beforebegin',resultCells(s,student))
-    save()
+    saveGrades()
   }
+})
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||!e.target.dataset.student||!e.target.validity.valid)return
+  e.preventDefault()
+  const column=e.target.closest('td').cellIndex
+  let row=e.target.closest('tr')
+  do{row=e.shiftKey?row.previousElementSibling:row.nextElementSibling}while(row?.hidden)
+  const next=row?.cells[column]?.querySelector('input')
+  if(next){next.focus();next.select()}else e.target.blur()
 })
 const canDrop = row => {
   if(!row || !dragged || row.dataset.lesson===dragged)return false
@@ -814,7 +852,7 @@ document.addEventListener('dragover',e=>{const row=e.target.closest('[data-lesso
 document.addEventListener('dragleave',e=>e.target.closest('[data-lesson]')?.classList.remove('over'))
 document.addEventListener('drop',e=>{const row=e.target.closest('[data-lesson]');if(canDrop(row)){e.preventDefault();if(assignMove(dragged,row.dataset.lesson))notify('Calendário atualizado.')}dragged=''})
 document.addEventListener('dragend',()=>{dragged='';document.querySelectorAll('.over').forEach(node=>node.classList.remove('over'))})
-document.addEventListener('input',e=>{if(route()==='provas')examsFeature.update(e.target)})
+document.addEventListener('input',e=>{if(e.target.id==='studentFilter')filterStudents();if(route()==='provas')examsFeature.update(e.target)})
 for(const type of ['dragstart','dragover','drop','dragend'])document.addEventListener(type,e=>{if(route()==='provas')examsFeature.dragEvent(e,render)})
 window.addEventListener('hashchange',()=>{examsFeature.stopCamera();render()
   if(calendar.hasDraft()&&route()==='agenda')calendar.actions.agReport()
