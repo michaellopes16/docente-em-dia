@@ -82,13 +82,13 @@ export function keepPreviousCard(exam,next){
 }
 
 
-function shuffledIndexes(length){
+function shuffledIndexes(length,force=true){
   const indexes=Array.from({length},(_,i)=>i)
   for(let i=length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1))
     ;[indexes[i],indexes[j]]=[indexes[j],indexes[i]]
   }
-  if(length>1&&indexes.every((value,i)=>value===i))indexes.push(indexes.shift())
+  if(force&&length>1&&indexes.every((value,i)=>value===i))indexes.push(indexes.shift())
   return indexes
 }
 
@@ -103,16 +103,49 @@ const arrangement=questions=>JSON.stringify(questions.map(q=>[
   q.id,q.alternativeOrder??(q.alternatives??[]).map((_,i)=>i)
 ]))
 
-export function generateVariant(original,related){
-  const used=new Set([original,...related].map(exam=>arrangement(exam.questions)))
-  for(let attempt=0;attempt<80;attempt++){
-    const questions=shuffledIndexes(original.questions.length).map(index=>{
-      const q=original.questions[index]
-      return objective(q)?reorderAlternatives(q,shuffledIndexes(q.alternatives.length)):q
-    })
-    if(used.has(arrangement(questions)))continue
-    const {previousCards, ...copy}=structuredClone(original)
-    return {...copy,id:crypto.randomUUID(),sheetVersion:crypto.randomUUID(),variantOf:original.id,questions}
-  }
-  return null
+// A forma da prova identifica mudanças que exigem novo cartão.
+export const examShape=exam=>JSON.stringify(exam.questions.map(q=>[
+ q.id,q.type,pointsOf(q),objective(q)?q.correct:null,q.alternatives?.length,q.alternativeOrder
+]))
+export function versionExam(base,spec){
+ const questions=spec.order.map(([i,order])=>order?reorderAlternatives(base.questions[i],order):base.questions[i])
+ return {...base,questions,sheetVersion:spec.version,title:base.title.slice(0,80)+' · Versão '+spec.number}
+}
+export function currentVersions(base){
+ return base.versionShape===examShape(base)?base.versions??[]:[]
+}
+export function createVersions(base,legacy,count,mixQuestions,mixAnswers){
+ const saved=currentVersions(base)
+ const used=new Set([base,...legacy,...saved.map(v=>versionExam(base,v))].map(e=>arrangement(e.questions)))
+ const result=[]
+ const indexes=base.questions.map((_,i)=>i)
+ if(!Number.isInteger(count)||count<1||count>20)return null
+ for(let attempt=0;attempt<Math.max(120,count*50)&&result.length<count;attempt++){
+  const order=(mixQuestions?shuffledIndexes(indexes.length):indexes).map(i=>{
+   const q=base.questions[i]
+   return mixAnswers&&objective(q)&&q.alternatives.length>1?[i,shuffledIndexes(q.alternatives.length,false)]:[i]
+  })
+  if(mixAnswers&&!order.some(([,a])=>a?.some((v,i)=>v!==i)))continue
+  const spec={number:(base.versionCounter||0)+result.length+1,order,version:crypto.randomUUID(),mixQuestions,mixAnswers}
+  const exam=versionExam(base,spec)
+  const signature=arrangement(exam.questions)
+  if(used.has(signature))continue
+  used.add(signature)
+  result.push(spec)
+ }
+ return result.length===count?result:null
+}
+export function saveVersions(base,created){
+ const saved=currentVersions(base)
+ base.versions=[...saved,...created]
+ base.versionShape=examShape(base)
+ base.versionCounter=created.at(-1).number
+ // O leitor reconhece cartões históricos pelo par id da prova + versão.
+ for(const spec of created){
+  const exam=versionExam(base,spec),rows=objectiveRows(exam.questions)
+  if(rows.length)(base.previousCards??=[]).push({
+   title:exam.title,sheetVersion:spec.version,manual:manualRows(exam.questions),
+   questions:rows.map(({q,number})=>({number,correct:q.correct,points:pointsOf(q),alternatives:Array(q.alternatives.length).fill('')}))
+  })
+ }
 }

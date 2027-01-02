@@ -4,7 +4,7 @@ import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 import {formatQuestion,editableQuestion,cleanRich,validQuestionImage,compressQuestionImage} from './question-format.js'
 import {drawAnswerSheet,readAnswerSheet} from './answer-sheet.js'
-import {letters,encodeKey,decodeKey,gradeExam,pointsOf,validPoints,manualRows,sumPoints,syncExamQuestions,keepPreviousCard,generateVariant,questionTypes,objective,objectiveRows,matchingChoices} from './exam-model.js'
+import {letters,encodeKey,decodeKey,gradeExam,pointsOf,validPoints,manualRows,sumPoints,syncExamQuestions,keepPreviousCard,versionExam,currentVersions,createVersions,saveVersions,questionTypes,objective,objectiveRows,matchingChoices} from './exam-model.js'
 
 export function createExams({state,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify}) {
   let subjectId='', tab='bank', key=null, answers=[]
@@ -35,8 +35,8 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     const create=tab==='bank'?button('Gerar questão com IA','questionAI')+button('+ Nova questão','questionEdit','primary'):button('+ Nova prova','examEdit','primary')
     const list=tab==='bank'?banks().filter(q=>q.subject===s.id).map(q=>
       questionCard(q,button('Editar','questionEdit','',q.id)+button('Excluir do banco','questionDelete','danger',q.id))):
-      exams().filter(e=>e.subject===s.id).map(e=>'<article class="listcard"><h3>'+esc(e.title)+'</h3><p>'+e.questions.length+' questões</p><div class="tools">'+
-      button('Imprimir prova','examPrint','',e.id)+(objectiveRows(e.questions).length?button('Cartão-resposta','examSheet','',e.id):'')+button('Gabarito','examKey','',e.id)+button('Editar','examEdit','',e.id)+(e.variantOf?'':button('Gerar variação','examVariant','',e.id))+'</div></article>')
+      exams().filter(e=>e.subject===s.id&&!exams().some(parent=>parent.id===e.variantOf&&parent.subject===e.subject)).map(e=>'<article class="listcard"><h3>'+esc(e.title)+'</h3><p>'+e.questions.length+' questões · '+(currentVersions(e).length+exams().filter(v=>v.variantOf===e.id).length)+' variações</p><div class="tools">'+
+      button('Imprimir / PDF','examPrint','primary',e.id)+(objectiveRows(e.questions).length?button('Cartão-resposta','examSheet','',e.id):'')+button('Gabarito','examKey','',e.id)+button('Editar','examEdit','',e.id)+'</div></article>')
     return title+tabs+'<div class="exam-controls">'+selector+create+'</div><div class="grid">'+
       (list.join('')||empty(tab==='bank'?'Adicione a primeira questão desta disciplina.':'Monte uma prova usando as questões desta disciplina.'))+'</div>'
   }
@@ -436,9 +436,86 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     save()
     render()
   }
-  async function printExam(id,teacher){
-    const exam=exams().find(x=>x.id===id)
-    if(!exam)return
+  function printOptions(id,teacher,render,persist){
+    const base=exams().find(e=>e.id===id)
+    if(!base)return
+    const legacy=exams().filter(e=>e.variantOf===id)
+    const saved=currentVersions(base)
+    const available=[base,...saved.map(spec=>versionExam(base,spec)),...legacy]
+    const dialog=document.createElement('dialog')
+    dialog.className='version-dialog'
+    dialog.setAttribute('aria-labelledby','printTitle')
+    const canMix=base.questions.length>1
+    const canAnswers=base.questions.some(q=>objective(q)&&q.alternatives.length>1)
+    const row=(label,attr,checked=false)=>'<label class="ver-row"><input type="checkbox" '+attr+(checked?' checked':'')+'>'+esc(label)+'</label>'
+    dialog.innerHTML='<form><div class="dialoghead"><h2 id="printTitle">Imprimir ou salvar em PDF</h2><button type="button" class="icon" aria-label="Fechar">×</button></div>'+
+      '<strong>'+esc(base.title)+'</strong><label>Documento<select name="documentType">'+options([['exam','Prova'],['key','Gabarito do professor'],...(objectiveRows(base.questions).length?[['sheet','Cartão-resposta']]:[])],teacher==='sheet'?'sheet':teacher?'key':'exam')+'</select></label>'+
+      '<label>Versões<select name="mode">'+options([['original','Somente a original'],['new','Gerar variações'],...(available.length>1?[['saved','Escolher versões já salvas']]:[])],'original')+'</select></label>'+
+      (base.versions?.length&&!saved.length?'<small>A estrutura da prova mudou. Gere novas variações para imprimir. Os cartões anteriores continuam válidos para correção.</small>':'')+
+      '<fieldset data-new hidden><legend>O que embaralhar?</legend>'+
+      row('Ordem das questões','name="mixQ"'+(canMix?'':' disabled'),canMix)+
+      row('Ordem das alternativas','name="mixA"'+(canAnswers?'':' disabled'),canAnswers)+
+      '<label>Quantidade de novas versões<input type="number" name="amount" min="1" max="20" value="1" required></label>'+
+      row('Incluir também a original','name="include"',true)+
+      '<small>As variações ficam salvas nesta prova para reimpressão e correção.</small></fieldset>'+
+      '<fieldset data-saved hidden><legend>Incluir no PDF</legend>'+available.map((e,i)=>row(i===0?'Original':i<=saved.length?'Versão '+saved[i-1].number+' · '+[saved[i-1].mixQuestions?'questões':'',saved[i-1].mixAnswers?'alternativas':''].filter(Boolean).join(' e '):e.title+' (anterior)','data-index="'+i+'"',true)).join('')+'</fieldset>'+
+      '<p role="status"></p><p role="alert"></p><button type="submit" class="btn primary">Imprimir / Salvar PDF</button></form>'
+    document.body.append(dialog)
+    const form=dialog.querySelector('form'),f=form.elements,alert=form.querySelector('[role=alert]'),submit=form.querySelector('[type=submit]')
+    const update=()=>{
+      const fresh=f.mode.value==='new',choose=f.mode.value==='saved'
+      form.querySelector('[data-new]').hidden=!fresh
+      form.querySelector('[data-saved]').hidden=!choose
+      f.amount.disabled=!fresh
+      const count=fresh?Number(f.amount.value)+Number(f.include.checked):choose?form.querySelectorAll('[data-index]:checked').length:1
+      form.querySelector('[role=status]').textContent=count===1?'1 versão selecionada':count+' versões no mesmo arquivo, cada uma em nova página.'
+      alert.textContent=''
+    }
+    form.oninput=update
+    form.onchange=update
+    update()
+    form.querySelector('.icon').onclick=()=>dialog.close()
+    dialog.onclose=()=>dialog.remove()
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      if(submit.disabled)return
+      const type={exam:false,key:true,sheet:'sheet'}[f.documentType.value]
+      let selected=[base]
+      if(f.mode.value==='saved')selected=[...form.querySelectorAll('[data-index]:checked')].map(el=>available[el.dataset.index])
+      if(!selected.length){alert.textContent='Selecione pelo menos uma versão.';return}
+      if(type==='sheet'&&selected.some(e=>!objectiveRows(e.questions).length)){alert.textContent='Selecione apenas provas com questões objetivas.';return}
+      submit.disabled=true
+      form.inert=true
+      dialog.oncancel=e=>e.preventDefault()
+      try{
+        if(f.mode.value==='new'){
+          if(!f.mixQ.checked&&!f.mixA.checked){alert.textContent='Escolha o que embaralhar ou selecione somente a original.';return}
+          const created=createVersions(base,legacy,f.amount.valueAsNumber,f.mixQ.checked,f.mixA.checked)
+          if(!created){alert.textContent='Não há combinações suficientes. Reduza a quantidade ou escolha versões já salvas.';return}
+          selected=[...(f.include.checked?[base]:[]),...created.map(v=>versionExam(base,v))]
+          const backup={versions:base.versions,versionCounter:base.versionCounter,versionShape:base.versionShape,previousCards:base.previousCards?.slice()}
+          saveVersions(base,created)
+          submit.textContent='Salvando versões…'
+          let ok=false
+          try{ok=await persist()}finally{if(!ok)Object.assign(base,backup)}
+          if(!ok){alert.textContent='Falha ao salvar as versões. Confira a conexão antes de imprimir.';return}
+          render()
+        }
+        submit.textContent='Preparando impressão…'
+        const pages=[]
+        for(const exam of selected)pages.push(await printPage(exam,type))
+        if(!dialog.open)return
+        dialog.close()
+        document.querySelectorAll('.exam-paper').forEach(el=>el.remove())
+        document.body.append(...pages)
+        window.addEventListener('afterprint',()=>pages.forEach(el=>el.remove()),{once:true})
+        window.print()
+      }catch{alert.textContent='Não foi possível preparar a impressão. Confira as versões salvas antes de tentar novamente.'}
+      finally{form.inert=false;dialog.oncancel=null;submit.disabled=false;submit.textContent='Imprimir / Salvar PDF'}
+    }
+    dialog.showModal()
+  }
+  async function printPage(exam,teacher){
     const rows=objectiveRows(exam.questions)
     const header=exam.header??{}
     const date=header.date?.trim()
@@ -474,15 +551,11 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
       try {
         image.src=await QRCode.toDataURL(encodeKey(exam),{width:420,errorCorrectionLevel:'M'})
         await image.decode()
-      } catch {notify('Não foi possível gerar o QR Code.');return}
+      } catch {throw new Error('QR')}
       print.prepend(image)
     }
-    document.querySelector('.exam-paper')?.remove()
-    document.body.append(print)
-    await Promise.race([Promise.all(Array.from(print.querySelectorAll('img'),img=>img.decode().catch(()=>{}))),new Promise(resolve=>setTimeout(resolve,3000))])
-    const clean=()=>print.remove()
-    window.addEventListener('afterprint',clean,{once:true})
-    window.print()
+    await Promise.all(Array.from(print.querySelectorAll('img'),img=>img.decode()))
+    return print
   }
   let manualScores={}
   function scanner(){
@@ -792,24 +865,10 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
     actions:(render,persist)=>({
       questionView:viewQuestion,
       examTab:id=>{stopCamera();tab=id;render()},
-      examVariant:id=>{
-        const original=exams().find(e=>e.id===id)
-        if(!original)return
-        const related=exams().filter(e=>e.variantOf===id)
-        const variant=generateVariant(original,related)
-        if(!variant){notify('Não foi possível encontrar uma nova ordem para esta prova.');return}
-        let number=related.length+1
-        while(exams().some(e=>e.title===original.title.slice(0,78)+' · Variação '+number))number++
-        variant.title=original.title.slice(0,78)+' · Variação '+number
-        exams().push(variant)
-        persist()
-        render()
-        notify('Variação criada com cartão-resposta e gabarito próprios.')
-      },
       questionAI:()=>{editQuestion('');document.querySelector('#editor').elements.topic.focus()},fillQuestionAI:fillQuestionWithAI,questionEdit:id=>editQuestion(id),examEdit:id=>editExam(id,render),closeBuilder:()=>{draft=null;render()},
-      removeExam:()=>{if(confirm('Excluir esta prova?')){
+      removeExam:()=>{if(confirm('Excluir esta prova e suas variações? Os cartões associados deixarão de funcionar.')){
         const exam=exams().findIndex(e=>e.id===draft.id)
-        if(exam>=0)exams().splice(exam,1)
+        if(exam>=0)state().exams=exams().filter(e=>e.id!==draft.id&&e.variantOf!==draft.id)
         draft=null
         persist()
         render()
@@ -840,7 +899,7 @@ export function createExams({state,subject,esc,heading,button,empty,editor,input
         form.querySelector('#questionImage').value=''
         form.querySelector('#questionImageStatus').textContent=''
         previewQuestion(form)
-      },examPrint:id=>printExam(id,false),examKey:id=>printExam(id,true),examSheet:id=>printExam(id,'sheet'),
+      },examPrint:id=>printOptions(id,false,render,persist),examKey:id=>printOptions(id,true,render,persist),examSheet:id=>printOptions(id,'sheet',render,persist),
       confirmManualScore:number=>{
         const field=document.querySelector('[data-manual-score="'+Number(number)+'"]')
         if(!field)return

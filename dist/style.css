@@ -459,3 +459,15 @@ body.auth-screen{display:block;background:#124233}
 .material textarea[name=handout]{min-height:230px;line-height:1.5}
 .material [role=status]{color:#23533e;font-weight:600}
 #loadReview ul{padding-left:20px;margin:8px 0 0}
+
+.version-dialog{width:min(490px,95vw);max-height:92dvh;padding:22px;border:0;border-radius:18px;color:var(--ink)}
+.version-dialog form,.version-dialog fieldset:not([hidden]){display:grid;gap:14px}
+.version-dialog fieldset{min-width:0;border:1px solid var(--line);border-radius:12px;background:#f2f7ee;padding:14px}
+.version-dialog fieldset[hidden]{display:none}
+.version-dialog .ver-row{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;cursor:pointer}
+.version-dialog input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--green)}
+.version-dialog p{margin:0;font-size:14px}
+.version-dialog p:empty{display:none}
+.version-dialog [role=alert]{color:#922c28}
+.version-dialog strong{overflow-wrap:anywhere}
+@media print{body>.exam-paper+.exam-paper{break-before:page;clear:both}}
