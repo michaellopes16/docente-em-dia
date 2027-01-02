@@ -172,20 +172,36 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    '<div class="ag-scale">'+Array.from({length:last-first},(_,i)=>'<small>'+String(first+i).padStart(2,'0')+':00</small>').join('')+'</div>'+
    cells((d,xs)=>'<div class="ag-track">'+column(xs.filter(x=>duration(x)>0),first)+'</div>')+'</div></div>'
  }
+ document.addEventListener('click',e=>{
+  const menu=document.querySelector('.ag-more[open]')
+  if(menu&&(!menu.contains(e.target)||e.target.closest('button')))menu.open=false
+ })
+ document.addEventListener('keydown',e=>{
+  const menu=document.querySelector('.ag-more[open]')
+  if(menu&&e.key==='Escape'){menu.open=false;menu.querySelector('summary').focus()}
+ })
  function page(){
-  const tabs='<div class="ag-tabs">'+[['day','Dia'],['week','Semana'],['list','Lista'],['boards','Disciplinas']].map(([k,label])=>'<button class="btn" data-action="agMode" data-id="'+k+'" aria-pressed="'+(mode===k)+'">'+label+'</button>').join('')+(mode==='boards'?'':button('Lembretes','lessonReminderSettings'))+button('PIT / RIT','agReport')+'</div>'
+  const views=[['day','Dia'],['week','Semana'],['list','Lista'],['boards','Disciplinas']]
+  const tabs='<div class="ag-toolbar"><div class="ag-tabs">'+views.map(([k,label])=>'<button class="btn" data-action="agMode" data-id="'+k+'" aria-pressed="'+(mode===k)+'">'+label+'</button>').join('')+'</div>'+
+    '<select id="agView" aria-label="Visualização da agenda">'+options(views,mode)+'</select>'+
+    '<details class="ag-more"><summary class="btn">Mais ▾</summary><div>'+button('Lembretes','lessonReminderSettings')+button('PIT / RIT','agReport')+'</div></details></div>'
   if(mode==='boards')return tabs+boards()
   const start=mode==='day'?focus:monday(focus,shift)
   const days=Array.from({length:mode==='day'?1:7},(_,i)=>shift(start,i))
   const events=all().filter(x=>days.includes(x.date)&&(!kind||group(x)===Number(kind)))
   const total=events.filter(x=>x.status!=='cancel').reduce((n,x)=>n+duration(x),0)
-  return heading('Planejamento docente','Agenda','',button('+ Atividade','agNew')+button('+ Nova aula','agLesson','primary'))+tabs+
+  const pending=events.filter(x=>x.status==="pending").length, lessons=events.filter(x=>x.lesson&&x.status!=="cancel").length
+  const next=events.length?null:all().find(x=>x.lesson&&x.date>days.at(-1)&&x.status!=='cancel'&&(!kind||group(x)===Number(kind)))
+  const blank=events.length?'':'<div class="ag-empty"><b>'+(kind?'Sem resultados para este filtro.':'Nenhuma atividade '+(mode==='day'?'neste dia.':'nesta semana.'))+'</b>'+
+    (kind?button('Limpar filtro','agClear'):next?button('Próxima aula · '+short(next.date)+' →','agDay','',next.date):button('Agendar aula','agLesson'))+'</div>'
+  return '<div class="ag-head"><h1>Agenda</h1><div>'+button('+ Atividade','agNew')+button('+ Nova aula','agLesson','primary')+'</div></div>'+tabs+
    '<section class="panel ag-panel"><div class="ag-controls">'+button('Hoje','agToday')+'<button class="btn" aria-label="Anterior" data-action="agPrev">‹</button>'+input('','agDate',focus,'date','aria-label="Ir para data"')+'<button class="btn" aria-label="Próximo" data-action="agNext">›</button><strong>'+short(start)+(days.length>1?' – '+short(days.at(-1)):'')+'</strong><select aria-label="Filtrar atividades" id="agKind">'+options([['','Todas as atividades'],...groups.map(([name],i)=>[String(i+1),name])],kind)+'</select></div>'+
    events.filter(x=>!x.lesson&&x.googleId&&x.status!=='cancel').map(x=>
     '<div class="ag-controls" style="background:#f0f7f2;padding:10px;border-radius:12px"><b>'+esc(short(x.date)+' · '+x.start+' · '+x.title)+'</b>'+
     (meetLink(x)?meetActions(x,esc):button('Recuperar link do Meet','workEvent','',x.id))+'</div>').join('')+
-   '<div class="ag-key"><span>Planejamento pendente</span> · '+events.filter(x=>x.lesson).length+' aula(s) · '+hours(total)+' com horário</div>'+
-   (mode==='list'?days.map(d=>{const xs=events.filter(x=>x.date===d);return xs.length?'<h3>'+fmt(d,{weekday:'long',day:'numeric',month:'long'})+'</h3>'+xs.map(x=>card(x)).join(''):''}).join('')||'<p>Nenhuma atividade nesta semana.</p>':grid(days,events))+'</section>'
+   (events.length?'<div class="ag-key">'+(pending?'<span>'+pending+' para planejar</span> · ':'')+lessons+(lessons===1?' aula':' aulas')+' · '+'Carga horária de '+hours(total)+'</div>':'')+
+   (blank||
+   (mode==='list'?days.map(d=>{const xs=events.filter(x=>x.date===d);return xs.length?'<h3>'+fmt(d,{weekday:'long',day:'numeric',month:'long'})+'</h3>'+xs.map(x=>card(x)).join(''):''}).join('')||'<p>Nenhuma atividade nesta semana.</p>':grid(days,events)))+'</section>'
  }
  function report(){
   const data=read(),year=focus.slice(0,4),second=focus.slice(5,7)>'06'
@@ -322,11 +338,12 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
  function show(next){mode=next;render()}
  const step=n=>{focus=shift(focus,n*(mode==='day'?1:7));render()}
  function change(el){
+  if(el.id==='agView')show(el.value)
   if(el.name==='agDate'&&el.value){focus=el.value;render()}
   if(el.id==='agKind'){kind=el.value;render()}
  }
  return {page,reset,hasDraft:()=>!!draft,discardDraft:()=>{draft=null},change,lessonFields,valid,board:()=>{mode='boards'},actions:{
-  agMode:show,agToday:()=>{focus=today();render()},agNext:()=>step(1),agPrev:()=>step(-1),
+  agClear:()=>{kind='';render()},agMode:show,agToday:()=>{focus=today();render()},agNext:()=>step(1),agPrev:()=>step(-1),
   agDay:d=>{focus=d;show('day')},agLesson:()=>{kind='';editLesson('','',focus)},
   scheduleMeeting:source=>work('',source),agNew:()=>work(''),workEvent:key=>work(key),agReport:report
  }}
