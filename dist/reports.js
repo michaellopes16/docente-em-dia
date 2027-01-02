@@ -44,7 +44,7 @@ export function reportModel(v,entries,groups,loads){
   row(['Nome',field(v.teacher)]),row(['Campus',field(v.campus)]),row(['Curso ou departamento',field(v.department)]),
   row(['Matrícula SIAPE',field(v.registration)]),row(['E-mail',field(v.email)]),
   row(['Tipo de vínculo',['Efetivo','Substituto','Temporário'].map(x=>(x===v.bond?'[X] ':'[  ] ')+x).join('     ')]),
-  row(['Regime de trabalho',v.regime==='DE'?'40 h com dedicação exclusiva':v.regime+' h semanais'])
+  row(['Regime de trabalho',v.suggestedRegime?'Não informado · estimativa com 40 h':v.regime==='DE'?'40 h com dedicação exclusiva':v.regime+' h semanais'])
  ],false)
  line(rit?'ATIVIDADES DESENVOLVIDAS NO SEMESTRE LETIVO':'ATIVIDADES DOCENTES','section')
  let total=0
@@ -65,7 +65,8 @@ export function reportModel(v,entries,groups,loads){
     const load=loads.get(k)||0
     sub+=Math.round(load*100)
     const details=unique(list.map(x=>x.detail))
-    const description=group+' · '+label+(details?'\n'+details:'')
+    const origin=v.origins?.get(k)
+    const description=group+' · '+label+(origin?' ('+origin+')':'')+(details?'\n'+details:'')
     rows.push(row([num,description,loads.has(k)?decimal(load):'']))
    }
   }
@@ -77,6 +78,7 @@ export function reportModel(v,entries,groups,loads){
  grid([86,14],[row(['CARGA HORÁRIA SEMANAL TOTAL',decimal(total/100)],'head')])
  const missing=entries.filter(x=>!x.start||!x.end).length
  line('Carga horária em horas semanais, considerando '+v.weeks+' semanas e os ajustes do docente.'+(missing?' Registros sem horário: '+missing+'.':'')+(total>(v.regime==='20'?2000:4000)?' Atenção: a soma supera o regime informado.':''),'note')
+ if(v.origins?.size)line('Média da agenda = horas registradas divididas pelas semanas letivas. Estimativas de planejamento, atendimento e reuniões precisam de conferência.'+(rit?' O cálculo estimado não comprova a realização da atividade.':''),'note')
  line('QUADRO SEMANAL · '+v.semester,rit?'break':'section')
  line('Distribuição por turno dos horários '+(rit?'realizados':'previstos')+' no período. Cada intervalo aparece uma vez.','note')
  blocks.push(scheduleBlock(entries,rit))
@@ -144,5 +146,5 @@ export function teachingHours(regime,base){
  const part=regime==='20'
  const weekly=Math.min(20,Math.max(0,base))
  const support=part?Math.min(2,Math.floor(weekly/5)):Math.ceil(weekly/5)
- return {'2.1':part?Math.min(4,weekly*.8):Math.min(14,weekly-support),'2.2':support,'3.1':2}
+ return {'2.1':part?Math.min(4,weekly*.8):Math.max(0,Math.min(14,weekly-support)),'2.2':support,'3.1':2}
 }

@@ -452,3 +452,10 @@ body.auth-screen{display:block;background:#124233}
 .grades-scroll [data-student]{width:80px;min-height:44px;font-size:16px}
 .grades-scroll{scroll-padding-top:100px}
 }
+.material{padding:16px;border:1px solid #c6d9ce;border-radius:14px;background:#f5f9f3;min-width:0}
+.material summary{color:#184e38;font-weight:700;cursor:pointer}
+.material label,.material .tools,.material button{margin-top:10px}
+.material small{display:block;line-height:1.5;margin-top:6px}
+.material textarea[name=handout]{min-height:230px;line-height:1.5}
+.material [role=status]{color:#23533e;font-weight:600}
+#loadReview ul{padding-left:20px;margin:8px 0 0}

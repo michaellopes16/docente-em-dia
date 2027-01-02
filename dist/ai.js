@@ -1,4 +1,4 @@
-async function generate(kind,context){
+export async function generate(kind,context){
   let response
   try{
     response=await fetch('/.netlify/functions/account?action=generate-ai',{

@@ -1,3 +1,4 @@
+import {materialPanel,material} from './material.js'
 import {contacts,validateContacts} from './meet.js'
 import {planner} from './agenda.js'
 import {readStudentNames,readPastedStudentNames,addStudents} from './student-csv.js'
@@ -617,7 +618,7 @@ function editLesson(key, defaultSubject='', date=now) {
     select('Disciplina','subject',subjectOptions(),a.subject??defaultSubject)+dates+select('Status','status',Object.entries(statuses),a.status)+
     area('Resumo e objetivos','content',a.content)+input('Link da aula','lessonLink',a.lessonLink,'url')+
     input('Link de materiais complementares','materials',a.materials,'url')+input('Link de exercícios','exercises',a.exercises,'url')+
-    (key?links(a)+'<div class="next panel"><h3>Sugestões de aula</h3>'+aiSuggestions(a)+'</div>':''),
+    materialPanel(a,esc)+(key?links(a)+'<div class="next panel"><h3>Sugestões de aula</h3>'+aiSuggestions(a)+'</div>':''),
     values=>{if(!calendar.valid(values))return false;if(['lessonLink','materials','exercises'].some(k=>values[k]&&!safeUrl(values[k]))){notify('Use links com https:// ou http://.');return false}upsert(data.lessons,key,values)},
     key?()=>dropItem(data.lessons,key):null,key?button('Remanejar','move','',key):'')
 }
@@ -788,7 +789,7 @@ const account=createAccount({
   read:()=>data, render, notify, esc
 })
 const examsFeature=createExams({state:()=>data,subject,esc,heading,button,empty,editor,input,area,select,options,subjectOptions,notify})
-const actions={...calendar.actions,newTeam:()=>editTeam(''),editTeam,teamGrade,...examsFeature.actions(render,save),
+const actions={...calendar.actions,makeMaterial:(_,el)=>material(null,el),exportMaterial:material,newTeam:()=>editTeam(''),editTeam,teamGrade,...examsFeature.actions(render,save),
   lessonReminderSettings,toggleLessonAlerts,closeLessonReminders:()=>$('#dialog').close(),
   reloadAdmin:loadAdmin,
   blockMember:name=>adminOperation('set-block',{name,blocked:adminState.accounts.find(a=>a.name===name)?.plan!=='blocked'}),

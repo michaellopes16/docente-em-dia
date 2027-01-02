@@ -13,7 +13,7 @@ export function createAccount({load,read,render,notify,esc}) {
   async function api(method='GET',action='',body) {
     const response=await fetch(endpoint+(action?'?action='+action:''),{
       method,cache:'no-store',
-      ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:typeof body==='string'?body:JSON.stringify(body)})
     })
     if(response.status===401&&method==='GET'&&!action)return {user:null}
     const result=await response.json().catch(()=>({}))
@@ -22,6 +22,8 @@ export function createAccount({load,read,render,notify,esc}) {
   }
   async function refresh(initialProfile){
     const account=await api()
+    lastSaved=account.data?JSON.stringify(account.data):null
+    syncNotice()
     user=account.user
     access=account.access??null
     admin=!!account.admin
@@ -35,23 +37,75 @@ export function createAccount({load,read,render,notify,esc}) {
     render()
     if(user&&access?.active&&(!account.data||initialProfile))await save()
   }
+  let queued=null,lastSaved=null,inFlight=0
+  function syncNotice(message='',retry=false){
+    document.querySelector('#syncNotice')?.remove()
+    if(!message)return
+    const bar=document.createElement('div')
+    bar.id='syncNotice'
+    bar.setAttribute('role','alert')
+    bar.style.cssText='position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#fff3d7;color:#382c09;box-shadow:0 5px 30px #14291c33;padding:14px;border-radius:12px;width:min(540px,94vw);max-height:45vh;overflow:auto'
+    bar.textContent=message+' '
+    function action(label,handler){
+      const btn=document.createElement('button')
+      btn.className='btn';btn.type='button';btn.textContent=label;btn.onclick=handler
+      bar.append(btn)
+    }
+    if(retry)action('Tentar novamente',async()=>{
+      if(await save()){
+        const grade=document.querySelector('#gradeStatus')
+        if(grade)grade.textContent='Alterações salvas'
+        notify('Sincronização concluída.')
+      }
+    })
+    if(failed)action('Baixar cópia',()=>{
+      if(!confirm('O arquivo contém dados privados, incluindo notas. Guarde-o em local seguro. Continuar?'))return
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(new Blob([JSON.stringify(read())],{type:'application/json'}))
+      link.download='docente-copia-'+new Date().toISOString().slice(0,10)+'.json'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    })
+    action('Fechar',()=>bar.remove())
+    document.body.append(bar)
+  }
+  window.addEventListener('beforeunload',event=>{
+    if(user&&(failed||inFlight)){event.preventDefault();event.returnValue=''}
+  })
   function save(){
-    if(!enabled||!user||conflict||!access?.active)return false
-    const snapshot=structuredClone(read())
-    const currentUser=user
+    if(!enabled||!user||!access?.active)return false
+    if(conflict){syncNotice('Há uma versão mais recente. Baixe uma cópia das alterações antes de recarregar.');return false}
+    const data=JSON.stringify(read())
+    if(queued){queued.data=data;return pending}
+    const batch=queued={data,user}
+    inFlight++
     pending=pending.then(async()=>{
-      if(user!==currentUser||conflict)return false
-      try {
-        const result=await api('PUT','',{data:snapshot,revision})
+      await new Promise(resolve=>setTimeout(resolve,180))
+      queued=null
+      try{
+        if(user!==batch.user||conflict)return false
+        if(batch.data===lastSaved&&!failed)return true
+        const body='{"data":'+batch.data+',"revision":'+JSON.stringify(revision)+'}'
+        const bytes=new Blob([body]).size
+        if(bytes>3500000){
+          failed=true
+          syncNotice('Os dados excedem 3,5 MB. Baixe uma cópia e reduza as imagens antes de salvar novamente.')
+          return false
+        }
+        const result=await api('PUT','',body)
         revision=result.revision
+        lastSaved=batch.data
         failed=false
+        syncNotice(bytes>=2450000?'Você já usa '+Math.floor(bytes/35000)+'% do limite de salvamento. Prefira imagens menores.':'')
         return true
-      } catch(error){
+      }catch(error){
         conflict=error.status===409
         failed=true
-        notify(error.status===401?'Sua sessão expirou. As últimas alterações não foram sincronizadas.':error.message)
+        syncNotice(conflict?'Outra aba ou dispositivo salvou alterações. Baixe uma cópia antes de recarregar. A versão do servidor foi preservada.':
+          error.status===401?'Sessão expirada. Baixe uma cópia antes de entrar novamente.':
+          'Falha ao sincronizar. Suas alterações estão nesta aba. Verifique a conexão e tente novamente.',!conflict&&error.status!==401)
         return false
-      }
+      }finally{inFlight--}
     })
     return pending
   }
@@ -173,7 +227,8 @@ export function createAccount({load,read,render,notify,esc}) {
     adminData:()=>api('GET','admin'),
     adminAction:(action,body)=>api('POST',action,body),
     async redeem(code){
-      await pending
+      while(inFlight)await pending
+      if(failed)throw new Error('Resolva a pendência de sincronização antes de ativar o código.')
       await api('POST','redeem',{code})
       await refresh()
     },
@@ -182,9 +237,9 @@ export function createAccount({load,read,render,notify,esc}) {
       return user?'<span class="avatar">P</span><div>'+esc(user)+'<small>Professor</small></div>':''
     },
     async logout(){
-      await pending
+      while(inFlight)await pending
       if(failed&&!confirm('Há alterações sem sincronizar. Sair mesmo assim?'))return
-      try {await api('POST','logout');user=null;access=null;admin=false;load(null);status='signedOut';mode='login';render()}
+      try {await api('POST','logout');user=null;access=null;admin=false;lastSaved=null;syncNotice();load(null);status='signedOut';mode='login';render()}
       catch(error){notify(error.message)}
     }
   }

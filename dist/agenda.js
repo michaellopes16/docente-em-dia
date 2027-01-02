@@ -208,7 +208,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   const cfg=draft??data.reportConfig??{}
   draft=null
   const profile=data.profile??{}
-  const identity={teacher:profile.name||'',institution:profile.institution||'',campus:profile.campus||'',department:profile.department||'',registration:profile.registration||'',email:profile.contactEmail||'',bond:profile.bond||'',regime:profile.regime||'40'}
+  const identity={suggestedRegime:!profile.regime,teacher:profile.name||'',institution:profile.institution||'',campus:profile.campus||'',department:profile.department||'',registration:profile.registration||'',email:profile.contactEmail||'',bond:profile.bond||'',regime:profile.regime||'40'}
   const info=[identity.teacher,identity.institution,identity.campus,identity.department,profile.regime?(profile.regime==='DE'?'40 h DE':profile.regime+' h'):'40 h sugeridas'].filter(Boolean)
   const credits={...cfg.credits}
   const autoCodes=['2.1','2.2','3.1']
@@ -218,6 +218,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    input('Até','to',cfg.to||year+(second?'-12-31':'-06-30'),'date','required')+'</div>'+
    '<div class="ag-pair">'+input('Semestre','semester',cfg.semester||year+(second?'.2':'.1'),'text','required')+
    input('Semanas letivas','weeks',cfg.weeks||20,'number','min="1" max="53" required')+'</div>'+
+   '<section id="loadReview" role="status" style="padding:14px;border-radius:12px;line-height:1.5"></section>'+
    '<section style="background:#eff6ef;padding:12px;border-radius:12px;overflow-wrap:anywhere"><strong>Meu perfil</strong><p>'+esc(info.join(' · '))+'</p>'+
    '<button type="button" class="btn" id="editReportProfile">'+(profile.name&&profile.institution&&profile.campus&&profile.department?'Editar':'Completar')+' perfil</button></section>'+
    '<details><summary>Observações e comprovantes</summary>'+area('Observações','remarks',cfg.remarks)+
@@ -243,9 +244,11 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
   const preview=form.querySelector('#schedulePreview')
   function refresh(){
    preview.replaceChildren()
+   const review=form.querySelector('#loadReview')
+   review.textContent=''
    const v=values(),rit=v.doc==='RIT'
    if(!v.from||!v.to||v.from>v.to||!(+v.weeks>0)){
-    summary.textContent='Confira as datas e as semanas letivas.';return false
+    review.textContent=summary.textContent='Confira as datas e as semanas letivas.';return false
    }
    const events=all().filter(x=>x.date>=v.from&&x.date<=v.to&&(rit?x.status==='done':x.status!=='cancel'))
    const entries=toEntries(events,v)
@@ -255,6 +258,23 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     (pending?' '+pending+' não concluído(s) fora do RIT.':'')+'</p>'+
     (noTime.length?'<details><summary>Sem horário definido ('+noTime.length+')</summary><ul>'+noTime.map(x=>'<li>'+esc(short(x.date)+' · '+x.slot)+'</li>').join('')+'</ul></details>':'')+
     (entries.length>noTime.length?'<div class="ag-week-preview" tabindex="0" aria-label="Horários do semestre">'+printable([scheduleBlock(entries,rit)])+'</div>':'<p>Confira as datas do semestre e os horários registrados na agenda.</p>')
+   const issues=[]
+   const absent=[['teacher','nome'],['campus','campus'],['institution','instituição'],['department','departamento']].filter(([key])=>!v[key]).map(([,label])=>label)
+   if(absent.length)issues.push('Complete o perfil ('+absent.join(', ')+').')
+   if(v.suggestedRegime)issues.push('Regime ausente. Usamos 40 h provisoriamente.')
+   if(!events.length)issues.push(rit?'Nenhuma atividade realizada no período.':'Agenda vazia no período.')
+   if(noTime.length)issues.push('Sem horário definido: '+noTime.length+'. Confira o quadro semanal.')
+   if(pending)issues.push('Fora do RIT por falta de conclusão: '+pending+'.')
+   const unclassified=events.filter(x=>code(x)==='1').length
+   if(unclassified)issues.push('Aulas sem modalidade: '+unclassified+'.')
+   const timed=events.filter(x=>duration(x)>0)
+   let latest='',day='',clashes=0
+   for(const x of timed){
+    if(x.date!==day){day=x.date;latest=''}
+    if(x.start<latest)clashes++
+    if(x.end>latest)latest=x.end
+   }
+   if(clashes)issues.push('Horários sobrepostos: '+clashes+'. Confira se há horas em duplicidade.')
    const grouped=new Map()
    for(const x of events){
     const k=code(x)
@@ -272,7 +292,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     const xs=grouped.get(k),minutes=xs.reduce((n,x)=>n+duration(x),0)
     const ref=key+'|'+k,title=(k==='1'?'Aulas · modalidade pendente':(k==='12.1'?'':k+' ')+labels[k])
     const value=credits[ref]??''
-    return '<tr><td>'+esc(title)+(autoCodes.includes(k)?'<small class="auto-tag"></small>':'')+'</td><td>'+hours(minutes)+'</td><td><input type="number" step="0.01" min="0" max="40" aria-label="Horas semanais de '+esc(title)+'" data-credit="'+esc(ref)+'" value="'+esc(value)+'" placeholder="'+weekly(minutes)+'"></td></tr>'
+    return '<tr><td>'+esc(title)+'<small class="auto-tag"></small>'+'</td><td>'+hours(minutes)+'</td><td><input type="number" step="0.01" min="0" max="40" aria-label="Horas semanais de '+esc(title)+'" data-credit="'+esc(ref)+'" value="'+esc(value)+'" placeholder="'+weekly(minutes)+'"></td></tr>'
    }).join('')
    summary.innerHTML='<h3>'+v.doc+' · '+events.length+' registro(s) · '+hours(total)+'</h3><p>'+(rit?'Somente aulas ministradas e atividades realizadas.':'Agenda atual, incluindo atividades realizadas e excluindo cancelamentos.')+' '+missing+' sem horário. Horas semanais estimadas pela média. Ajuste conforme a RAD. Confira os créditos de aula no campo h/sem. Deixe em branco para usar o cálculo automático.</p><p id="autoNote"></p><table><thead><tr><th>Atividade</th><th>Agenda</th><th>h/sem.</th></tr></thead><tbody>'+rows+'</tbody></table><strong id="agSum"></strong>'
    summary.insertAdjacentHTML('beforeend','<button class="btn" id="restoreLoad" type="button">Restaurar planejamento, atendimento e reuniões</button>')
@@ -282,12 +302,13 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
     const base=fields.filter(el=>/^1(\.|$)/.test(codeOf(el))).reduce((n,el)=>n+Math.round(100*Number(el.value||el.placeholder)),0)/100
     const auto=teachingHours(v.regime,base)
     summary.querySelector('#autoNote').textContent='Base de aulas: '+base.toLocaleString('pt-BR')+' h/sem. '+(base>20?'Acima de 20 h. Cálculo auxiliar limitado a 20 h. ':'')+
-     (v.regime==='20'?'Atendimento: 20% sem a fração, até 2 h, conforme o exemplo do anexo II. Planejamento: 80%, até 4 h.':'Atendimento: 20% arredondados para cima, até 4 h. Planejamento: saldo após atendimento, até 14 h.')+' Reuniões pedagógicas: 2 h.'
+     (v.regime==='20'?'Atendimento: 20% sem a fração, até 2 h, conforme o exemplo do anexo II. Planejamento: 80%, até 4 h.':'Atendimento: 20% arredondados para cima, até 4 h. Planejamento: saldo após atendimento, até 14 h.')+(events.length?' Reuniões pedagógicas: 2 h.':' Sem registros, as estimativas ficam zeradas.')
     for(const el of fields){
      const k=codeOf(el)
-     if(!autoCodes.includes(k))continue
-     el.placeholder=auto[k].toFixed(2)
-     el.closest('tr').querySelector('.auto-tag').textContent=el.value===''?'Automático':'Ajuste manual'
+     const automatic=autoCodes.includes(k)
+     if(automatic)el.placeholder=(events.length?auto[k]:0).toFixed(2)
+     el.dataset.origin=el.value!==''?'Ajuste manual':automatic?'Estimativa':'Média da agenda'
+     el.closest('tr').querySelector('.auto-tag').textContent=el.dataset.origin
     }
     sum=0
     for(const el of summary.querySelectorAll('[data-credit]')){
@@ -295,6 +316,13 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
      else delete credits[el.dataset.credit]
      sum+=Number(el.value||el.placeholder)
     }
+    const limit=v.regime==='20'?20:40
+    const warnings=[...issues]
+    if(Math.round(sum*100)>limit*100)warnings.push('Total acima do regime de '+limit+' h.')
+    const estimated=fields.filter(el=>el.dataset.origin==='Estimativa'&&Number(el.placeholder)>0).length
+    if(rit&&estimated)warnings.push('Confira as estimativas do RIT. Informe as horas realizadas, inclusive zero, se necessário.')
+    review.style.background=warnings.length?'#fff3d7':'#e8f4e5'
+    review.innerHTML='<strong>'+v.doc+' · '+sum.toFixed(2).replace('.',',')+' de '+limit+' h/semana</strong><br>'+hours(total)+' na agenda · '+estimated+' estimativa(s) · '+fields.filter(el=>el.value!=='').length+' ajuste(s)'+(warnings.length?'<ul>'+warnings.map(msg=>'<li>'+esc(msg)+'</li>').join('')+'</ul>':'')
     summary.querySelector('#agSum').textContent=sum.toFixed(2)+' h/semana'+(sum>(v.regime==='20'?20:40)?' · Acima do regime':'')
    }
    summary.querySelector('#restoreLoad').onclick=()=>{
@@ -315,6 +343,7 @@ export function planner({save,notify,read,today,shift,fmt,esc,button,input,area,
    const v=values()
    const loads=new Map([...summary.querySelectorAll('[data-credit]')].map(el=>[el.dataset.credit.split('|').at(-1),Number(el.value||el.placeholder)]))
    const entries=toEntries(events,v)
+   v.origins=new Map([...summary.querySelectorAll('[data-credit]')].map(el=>[el.dataset.credit.split('|').at(-1),el.dataset.origin]))
    const blocks=reportModel(v,entries,groups,loads)
    if(action==='agWord'){
     const link=document.createElement('a')
