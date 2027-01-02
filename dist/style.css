@@ -372,3 +372,25 @@ dialog.meet-feedback{width:min(390px,92vw);padding:32px 24px;border:0;border-rad
 #schedulePreview{min-width:0}
 #editor:has(#agSummary) details .profile-fields{margin:10px 0}
 #dialog:has(#agSummary){width:min(960px,96vw);max-width:96vw}
+
+/* Entrada e recuperação */
+body.auth-screen{display:block;background:#124233}
+.auth-screen :is(.sidebar,.mobile-bar,.top){display:none}
+.auth-screen #main-content{margin:0;padding:0;width:100%}
+.auth-screen #view{width:100%;max-width:none;min-height:100vh;min-height:100svh;display:grid;align-items:center;justify-items:end;padding:36px clamp(40px,9vw,180px);background:linear-gradient(100deg,rgba(9,54,40,.15),rgba(5,46,36,.22) 40%,rgba(4,42,32,.82)),url(./sala.svg) 30% 36% / cover no-repeat}
+.auth-screen .login-card{margin:0;width:min(100%,438px);min-width:0;border:0;padding:clamp(26px,3vw,42px);border-radius:24px;box-shadow:0 20px 68px #08281f42}
+.login-card .auth-brand{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:-.04em;font-weight:750;text-decoration:none;margin-bottom:28px}
+.login-card h1{font-size:clamp(26px,3vw,34px);line-height:1.1;margin:0 0 8px}
+.login-card p{margin:0;font-size:15px}
+.login-card #accountForm{grid-template-columns:minmax(0,1fr);gap:14px;margin:22px 0 0}
+#accountForm :is(.btn,input){min-height:46px;font-size:16px}
+#accountForm summary{cursor:pointer;padding:10px 0}
+#accountForm details label{margin-top:10px}
+.auth-links{display:flex;align-items:center;justify-content:space-between;gap:0 12px;flex-wrap:wrap}
+.auth-links :is(button,a){display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+.auth-screen :focus-visible{outline:3px solid #256a55;outline-offset:3px}
+@media(max-width:760px){
+.auth-screen #view{align-items:start;justify-items:center;padding:clamp(104px,23svh,210px) 14px 24px;background:linear-gradient(180deg,#103d3112,#103d31 370px),url(./sala.svg) 24% top / auto 380px no-repeat,#103d31}
+.auth-screen .login-card{padding:24px 22px}
+.login-card .auth-brand{margin-bottom:20px}
+}
