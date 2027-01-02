@@ -412,3 +412,43 @@ body.auth-screen{display:block;background:#124233}
 .auth-headline br+span{margin-left:.2em}
 }
 @media(max-width:840px) and (max-height:700px){.auth-headline{display:none}}
+
+.ag-head,.ag-head>div,.ag-toolbar,.grade-find,.ag-empty{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ag-head,.ag-toolbar,.ag-empty{justify-content:space-between;margin-bottom:16px}
+.ag-head h1{margin:0}
+.ag-toolbar .ag-tabs{margin:0;gap:3px;padding:4px;background:#e5ece4;border-radius:14px}
+.ag-toolbar .ag-tabs button:not([aria-pressed=true]){background:transparent;border-color:transparent}
+#agView{display:none}
+.ag-more{position:relative}
+.ag-more summary{list-style:none;cursor:pointer}
+.ag-more summary::-webkit-details-marker{display:none}
+.ag-more>div{position:absolute;z-index:15;right:0;top:calc(100% + 6px);width:165px;display:grid;gap:6px;background:white;padding:9px;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 25px #12332522}
+.ag-empty{padding:18px;background:#eff5eb;border-radius:12px;margin:0}
+.grade-find{margin:16px 0;font-size:14px;color:#375947}
+.grade-find input{max-width:280px;min-width:0}
+#gradeStatus{margin-left:auto}
+.grades-scroll{max-height:65vh;overflow:auto;isolation:isolate;scroll-padding-top:76px;scroll-padding-left:min(31vw,215px)}
+.grades-scroll table{border-collapse:separate;border-spacing:0}
+.grades-scroll thead th{position:sticky;top:0;z-index:2;background:#edf4ea}
+.grades-scroll tr>th:first-child{position:sticky;left:0;min-width:min(30vw,210px);max-width:min(30vw,210px);white-space:normal;overflow-wrap:anywhere;background-color:white;z-index:1}
+.grades-scroll thead tr>th:first-child{z-index:3;background:#edf4ea}
+.grades-scroll tbody tr:focus-within>:not(.average){background-color:#ecf6dc}
+.grades-scroll tr[hidden]{display:none}
+@media(max-width:700px){
+.ag-toolbar .ag-tabs{display:none}
+#agView{display:block;width:auto;flex:1;min-width:0}
+.ag-head h1{font-size:26px}
+.ag-head,.ag-toolbar{margin-bottom:10px}
+.ag-head .btn,.ag-more summary,#agView{min-height:44px;font-size:14px;padding:8px}
+.ag-head>div{gap:4px}
+.grade-find input{max-width:100%}
+.grades-scroll tr>th:first-child{font-size:13px;padding:8px}
+}
+@media(max-width:700px){
+.grades-scroll{scroll-snap-type:x proximity;scroll-padding-left:30vw}
+.grades-scroll thead th:not(:first-child){scroll-snap-align:none start;white-space:normal;min-width:120px;max-width:160px}
+.grades-scroll thead th .btn{white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-size:13px;padding:6px;width:100%}
+.grades-scroll tbody td:has([data-student]){text-align:center}
+.grades-scroll [data-student]{width:80px;min-height:44px;font-size:16px}
+.grades-scroll{scroll-padding-top:100px}
+}
