@@ -71,9 +71,12 @@ export function createAccount({load,read,render,notify,esc}) {
       return true
     }
     const register=mode==='register', recover=mode==='recover', reset=mode==='reset'
-    const title=reset?'Redefina sua senha':recover?'Recupere sua senha':register?'Crie sua conta':'Acesse seu espaço'
-    const description=reset?'Escolha uma nova senha para sua conta.':recover?'Informe o usuário e o e-mail que você cadastrou neste site.':'Acompanhe suas aulas, avaliações e projetos.'
-    view.innerHTML='<section class="login-card"><a class="auth-brand" href="./"><img width="38" height="38" src="brand-mark.svg" alt="">Docente em Dia</a><h1>'+ title+'</h1>'+
+    const title=reset?'Redefina sua senha':recover?'Recupere sua senha':register?'Crie sua conta':'Entrar'
+    const description=reset?'Escolha uma nova senha para sua conta.':recover?'Informe o usuário e o e-mail que você cadastrou neste site.':register?'Preencha seus dados para começar.':'Use seu usuário e senha para acessar sua conta.'
+    view.innerHTML='<div class="auth-intro"><a class="auth-brand" href="./"><img width="46" height="46" src="brand-mark.svg" alt="">Docente em Dia</a>'+
+      '<p class="auth-headline">Da primeira aula <br>à <span>última nota.<svg aria-hidden="true" viewBox="0 0 320 22"><path d="M4 17 Q138 -3 314 10 M95 19 Q194 9 280 15" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/></svg></span></p>'+
+      '<p class="auth-copy">Planeje suas aulas, corrija provas e acompanhe o progresso de cada turma em um só lugar.</p></div>'+
+      '<section class="login-card"><h1>'+ title+'</h1>'+
       '<p>'+description+'</p><form id="accountForm">'+
       (reset?'':'<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>')+
       (register||recover?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
