@@ -64,6 +64,7 @@ export function createAccount({load,read,render,notify,esc}) {
       '<path class="password-eye-slash" d="m4 4 16 16"/></svg></button></div></div>'
   }
   function gate(view){
+    document.body.classList.toggle('auth-screen',enabled&&status!=='ready')
     if(!enabled||status==='ready')return false
     if(status==='checking'){
       view.innerHTML='<section class="login-card"><p role="status">Carregando seu espaço…</p></section>'
@@ -71,8 +72,8 @@ export function createAccount({load,read,render,notify,esc}) {
     }
     const register=mode==='register', recover=mode==='recover', reset=mode==='reset'
     const title=reset?'Redefina sua senha':recover?'Recupere sua senha':register?'Crie sua conta':'Acesse seu espaço'
-    const description=reset?'Escolha uma nova senha para sua conta.':recover?'Informe o usuário e o e-mail que você cadastrou neste site.':'Organize seu semestre, prepare aulas e monte avaliações em um só lugar.'
-    view.innerHTML='<section class="login-card"><span class="eyebrow">DOCENTE EM DIA</span><h1>'+ title+'</h1>'+
+    const description=reset?'Escolha uma nova senha para sua conta.':recover?'Informe o usuário e o e-mail que você cadastrou neste site.':'Acompanhe suas aulas, avaliações e projetos.'
+    view.innerHTML='<section class="login-card"><a class="auth-brand" href="./"><img width="38" height="38" src="brand-mark.svg" alt="">Docente em Dia</a><h1>'+ title+'</h1>'+
       '<p>'+description+'</p><form id="accountForm">'+
       (reset?'':'<label>Usuário<input name="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,39}" autocapitalize="none" autocomplete="username"></label>')+
       (register||recover?'<label>E-mail<input name="email" type="email" required maxlength="254" autocomplete="email"></label>':'')+
@@ -85,8 +86,8 @@ export function createAccount({load,read,render,notify,esc}) {
         professionalFields({},(label,key,value,type,attrs)=>'<label>'+label+'<input name="'+key+'" '+attrs+'></label>',true)+'</details>':'')+
       '<button class="btn primary" type="submit">'+(reset?'Salvar nova senha':recover?'Enviar link':register?'Criar conta':'Entrar')+'</button>'+
       '<button class="btn" type="button" id="accountSwitch">'+(register?'Já tenho conta':recover||reset?'Voltar para entrar':'Criar uma conta')+'</button>'+
-      (!recover&&!reset?'<button class="account-text-action" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
-      '<p><a href="./#planos">Ver planos</a></p><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'+
+      '<div class="auth-links">'+(!recover&&!reset&&!register?'<button class="account-text-action" type="button" id="accountRecover">Esqueci minha senha</button>':'')+
+      '<a href="./#planos">Ver planos</a></div><p id="accountMessage" role="status">'+(status==='error'?'Não foi possível acessar o serviço. Tente novamente.':'')+'</p></form></section>'+
       '<dialog id="accountError" aria-labelledby="accountErrorTitle" aria-describedby="accountErrorText"><h2 id="accountErrorTitle"></h2>'+
       '<p id="accountErrorText"></p><form method="dialog"><button class="btn primary" autofocus>Entendi</button></form></dialog>'
     const popup=view.querySelector('#accountError')
